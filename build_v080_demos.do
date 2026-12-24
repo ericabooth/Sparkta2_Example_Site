@@ -1,11 +1,11 @@
 *! build_v080_demos.do
-*! Rebuild the v0.8.0 demo pages (s13-s16) for the Sparkta2_Example_Site
+*! Rebuild the demo pages s13 to s18 for the Sparkta2_Example_Site
 *! gallery.  Run from the site repo root so outputs land next to index.html:
 *!
 *!   cd <Sparkta2_Example_Site clone>
 *!   stata-mp -b do build_v080_demos.do
 *!
-*! Needs sparkta2 v0.8.0+ on the adopath (clone dir or installed) and the
+*! Needs sparkta2 v0.8.2 or newer on the adopath (clone dir or installed) and the
 *! two files in data/: comptroller_regions.csv (county -> Comptroller
 *! economic region crosswalk) and demo_raster_surface.png (synthetic
 *! gradient surface used by the raster demo).
@@ -92,6 +92,7 @@ sparkta2 poverty_rate, id(geoid) name(name) type(choropleth) scheme(blues) ///
     download datatable downloadpos(below) tx2036style                                          ///
     title("One file, two aggregation levels")                               ///
     subtitle("dashtab(level) + dashtabgeo(texas|texas_districts): the tab bar swaps the entire figure - data, geography, legend")  ///
+    note("Demonstration data: random numbers, not real county or district rates.") ///
     export("s13_dashtab_multigeo.html") offline noopen
 
 *-----------------------------------------------------------------------------
@@ -107,7 +108,8 @@ sparkta2 poverty_rate, id(fips) name(county) type(choropleth) scheme(blues) ///
     overlaydash(solid solid dashed)                                         ///
     download datatable downloadpos(below) tx2036style                       ///
     title("Checkbox layers: regions dissolved over counties")               ///
-    subtitle("v0.8.1/0.8.2: jenks natural breaks, scale bar + north arrow, slate county borders via linecolor()/linewidth(), a styled basemap outline, and per-overlay styling - navy regions, gray state lines, dashed orange spotlight") ///
+    subtitle("Jenks natural breaks, a scale bar and north arrow, slate county borders from linecolor() and linewidth(), a styled basemap outline, and a style for each overlay: navy regions, gray state lines, dashed orange study counties") ///
+    note("Demonstration data: random numbers, not real county or district rates.") ///
     export("s14_overlays_regions.html") offline noopen
 
 *-----------------------------------------------------------------------------
@@ -121,6 +123,7 @@ sparkta2 poverty_rate, id(fips) name(county) type(choropleth) scheme(greens) ///
     download downloadpos(below) tx2036style                                                     ///
     title("Offline raster layer under a choropleth")                         ///
     subtitle("rasterimage() + rasterbounds(): the image is base64-embedded - one self-contained file, no tile server. Mercator keeps it aligned.") ///
+    note("Demonstration data: random numbers, not real county or district rates.") ///
     export("s15_raster_underlay.html") offline noopen
 
 *-----------------------------------------------------------------------------
@@ -148,6 +151,7 @@ sparkta2 poverty_rate, name(name) type(bar2) horizontal dashtab(level)   ///
     download datatable downloadpos(below) tx2036style                                        ///
     title("Chart dashtab: counties vs region averages")                   ///
     subtitle("The same higher-order tabs on a native bar2 chart - each tab is a complete re-render at a different aggregation level") ///
+    note("Demonstration data: random numbers, not real county or district rates.") ///
     export("s16_chart_dashtab.html") offline noopen
 
 *-----------------------------------------------------------------------------
@@ -186,8 +190,9 @@ sparkta2 poverty_rate uninsured_rate, id(fips) name(county) type(bivariate) ///
     overlaycolors("#1B2D55 #D44500") overlaydash(solid dashed)              ///
     filters(region) sliders(poverty_rate) search swapbutton                 ///
     download datatable downloadpos(below) tx2036style                       ///
-    title("All of v0.8.0 in one call")                                      ///
-    subtitle("dashtab(level) flips county values vs region averages collapsed onto the same county geometry - x overlays(region keystudy) x maplabels x filters x sliders x search x swap x export") ///
+    title("Tabs, overlays, labels, and filters in one call")                 ///
+    subtitle("dashtab(level) switches between county values and region averages on the same county map. The overlays, name labels, filters, slider, search, swap, and export work on both tabs.") ///
+    note("Demonstration data: random numbers, not real county or district rates.") ///
     export("s17_kitchen_sink.html") offline noopen
 
 *-----------------------------------------------------------------------------
@@ -219,6 +224,7 @@ sparkta2 value, id(fips) name(county) type(choropleth) scheme(purples)     ///
     overlays(region) download downloadpos(below) tx2036style                                   ///
     title("Dashbuttons as a measure switcher, over a raster")               ///
     subtitle("dashtab() is not only for geography: stack measures long and the buttons flip poverty vs uninsured - here over the raster underlay with region outlines on top") ///
+    note("Demonstration data: random numbers, not real county or district rates.") ///
     export("s18_measure_switch_raster.html") offline noopen
 
 display as result _n "V080 DEMOS BUILT"

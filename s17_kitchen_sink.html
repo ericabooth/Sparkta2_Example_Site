@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>All of v0.8.0 in one call</title>
+<title>Tabs, overlays, labels, and filters in one call</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -100,6 +100,7 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
 !function(n,t){"object"==typeof exports&&"undefined"!=typeof module?t(exports):"function"==typeof define&&define.amd?define(["exports"],t):t(n.d3=n.d3||{})}(this,function(n){"use strict";function t(n){return n[0]}function r(n){return n[1]}var e=Math.PI/3,u=[0,e,2*e,3*e,4*e,5*e],o=function(){function n(n){var t,r={},e=[],u=n.length;for(t=0;t<u;++t)if(!isNaN(i=+d.call(null,o=n[t],t,n))&&!isNaN(c=+p.call(null,o,t,n))){var o,i,c,s=Math.round(c/=f),h=Math.round(i=i/a-(1&s)/2),l=c-s;if(3*Math.abs(l)>1){var v=i-h,M=h+(i<h?-1:1)/2,x=s+(c<s?-1:1),g=i-M,m=c-x;v*v+l*l>g*g+m*m&&(h=M+(1&s?1:-1)/2,s=x)}var y=h+"-"+s,j=r[y];j?j.push(o):(e.push(j=r[y]=[o]),j.x=(h+(1&s)/2)*a,j.y=s*f)}return e}function o(n){var t=0,r=0;return u.map(function(e){var u=Math.sin(e)*n,o=-Math.cos(e)*n,i=u-t,a=o-r;return t=u,r=o,[i,a]})}var i,a,f,c=0,s=0,h=1,l=1,d=t,p=r;return n.hexagon=function(n){return"m"+o(null==n?i:+n).join("l")+"z"},n.centers=function(){for(var n=[],t=Math.round(s/f),r=Math.round(c/a),e=t*f;e<l+i;e+=f,++t)for(var u=r*a+(1&t)*a/2;u<h+a/2;u+=a)n.push([u,e]);return n},n.mesh=function(){var t=o(i).slice(0,4).join("l");return n.centers().map(function(n){return"M"+n+"m"+t}).join("")},n.x=function(t){return arguments.length?(d=t,n):d},n.y=function(t){return arguments.length?(p=t,n):p},n.radius=function(t){return arguments.length?(i=+t,a=2*i*Math.sin(e),f=1.5*i,n):i},n.size=function(t){return arguments.length?(c=s=0,h=+t[0],l=+t[1],n):[h-c,l-s]},n.extent=function(t){return arguments.length?(c=+t[0][0],s=+t[0][1],h=+t[1][0],l=+t[1][1],n):[[c,s],[h,l]]},n.radius(1)};n.hexbin=o,Object.defineProperty(n,"__esModule",{value:!0})});
 </script>
 <script>
+/* sparkta2-engine 0.8.15 -- sparkta2_findfile reads this line; it must match the ado version */
 /* sparkta2_engine.js -- D3 choropleth + bivariate + hexbin + points map engine
    Builds on:
      https://observablehq.com/@d3/bivariate-choropleth
@@ -122,15 +123,16 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
      - Export menu: PNG, SVG, CSV download + view-data table + print-to-PDF
      - Animate-on-view (IntersectionObserver-gated fade-in)
      - Small-multiples mode
-     - v0.8.0: overlay layers with checkbox toggles (boundary mesh of any
+     - Overlay layers with checkbox toggles (boundary mesh of any
        topo object, or client-side dissolve of the focused layer by a
-       data variable via topojson.merge), georeferenced raster image
-       layer, toggleable feature name labels; dashtab re-render protocol
-       (the page bootstrap calls sparkta2Render once per tab switch)
-     - v0.8.1: classification control (classes: quantile|jenks|equal|std,
-       or explicit breaks) for choropleth/bivariate/hexbin scales; miles
-       scale bar (zoom-aware) + north arrow furniture; per-overlay
-       color/width/dash styling
+       data variable via topojson.merge), with color, width, and dash
+       settings for each overlay
+     - Georeferenced raster image layer, toggleable feature name labels
+     - Dashtab re-render protocol (the page bootstrap calls sparkta2Render
+       once per tab switch)
+     - Classification control (classes: quantile|jenks|equal|std, or
+       explicit breaks) for choropleth/bivariate/hexbin scales
+     - Miles scale bar (follows the zoom) and north arrow
 */
 (function () {
   "use strict";
@@ -149,12 +151,19 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
       oranges: d3.schemeOranges, purples: d3.schemePurples, greys: d3.schemeGreys
     };
     if (map[name] && map[name][k]) return map[name][k];
+    // d3's ready-made schemes only cover 3-9 classes; interpolate outside that
+    // range instead of returning undefined (which left charts blank).
+    var interp = {
+      blues: d3.interpolateBlues, reds: d3.interpolateReds, greens: d3.interpolateGreens,
+      oranges: d3.interpolateOranges, purples: d3.interpolatePurples, greys: d3.interpolateGreys
+    };
+    if (interp[name]) return d3.quantize(function (t) { return interp[name](0.15 + 0.85 * t); }, k);
     if (name === "viridis") return d3.range(k).map(function (i) { return d3.interpolateViridis(i / (k - 1)); });
     if (name === "magma")   return d3.range(k).map(function (i) { return d3.interpolateMagma(i / (k - 1)); });
     if (name === "inferno") return d3.range(k).map(function (i) { return d3.interpolateInferno(i / (k - 1)); });
     if (name === "plasma")  return d3.range(k).map(function (i) { return d3.interpolatePlasma(i / (k - 1)); });
     if (name === "cividis") return d3.range(k).map(function (i) { return d3.interpolateCividis(i / (k - 1)); });
-    return d3.schemeBlues[k];
+    return d3.schemeBlues[k] || d3.quantize(function (t) { return d3.interpolateBlues(0.15 + 0.85 * t); }, k);
   }
 
   function divScheme(name, k) {
@@ -258,6 +267,14 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
     return String(s == null ? "" : s)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;")
       .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  // A missing value reaches the engine as JSON null (or "" from a string
+  // column).  Unary + turns both into 0, and Number.isFinite(0) is true, so
+  // before v0.8.14 a feature with no value was classed and colored as a real
+  // zero and pulled the class breaks toward 0.  num() returns NaN for them,
+  // so every finite-value check below treats them as no data (grey).
+  function num(v) {
+    return (v == null || v === "") ? NaN : +v;
   }
   function fmt(v) {
     if (v == null || !Number.isFinite(+v)) return "N/A";
@@ -426,8 +443,17 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
 
       var xVar = state.swap ? "y" : "x";
       var yVar = state.swap ? "x" : "y";
-      var xVals = activeRows.map(function (d) { return +d[xVar]; }).filter(Number.isFinite);
-      var yVals = hasYvar ? activeRows.map(function (d) { return +d[yVar]; }).filter(Number.isFinite) : [];
+      var xVals = activeRows.map(function (d) { return num(d[xVar]); }).filter(Number.isFinite);
+      var yVals = hasYvar ? activeRows.map(function (d) { return num(d[yVar]); }).filter(Number.isFinite) : [];
+      // zeroneutral (opt-in): for maps where an exact zero means "none"
+      // (installed capacity, say), break classes on the positive values and
+      // draw zeros in a neutral grey with their own legend key.  Off by
+      // default, so negative values and real zeros are classified normally.
+      var zeroNeutral = !!meta.zeroneutral;
+      var xPositive = zeroNeutral ? xVals.filter(function (v) { return v > 0; }) : xVals;
+      var yPositive = zeroNeutral ? yVals.filter(function (v) { return v > 0; }) : yVals;
+      if (!xPositive.length) xPositive = xVals;
+      if (!yPositive.length) yPositive = yVals;
 
       var xLab = state.swap ? (meta.ylabel || meta.yvar || "Y") : (meta.xlabel || meta.xvar || "X");
       var yLab = state.swap ? (meta.xlabel || meta.xvar || "X") : (meta.ylabel || meta.yvar || "Y");
@@ -440,24 +466,30 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
       };
 
       if (modeForPanel === "bivariate") {
-        palette.xScale = classScale(xVals, d3.range(nBins), classKind, null);
-        palette.yScale = classScale(yVals, d3.range(nBins), classKind, null);
+        palette.xScale = classScale(xPositive, d3.range(nBins), classKind, null);
+        palette.yScale = classScale(yPositive, d3.range(nBins), classKind, null);
         palette.colorFn = function (row) {
-          if (!row || !Number.isFinite(+row[xVar]) || !Number.isFinite(+row[yVar])) return "#ccc";
-          return biv[palette.yScale(+row[yVar]) + palette.xScale(+row[xVar]) * nBins];
+          if (!row || !Number.isFinite(num(row[xVar])) || !Number.isFinite(num(row[yVar]))) return "#ccc";
+          // A county with no installed capacity in either comparison period is
+          // substantively different from a county in the lowest nonzero bin.
+          // Draw that common case neutrally so bivariate maps make the
+          // counties with recorded capacity visible.
+          if (zeroNeutral && num(row[xVar]) === 0 && num(row[yVar]) === 0) return "#e2e8f0";
+          return biv[palette.yScale(num(row[yVar])) + palette.xScale(num(row[xVar])) * nBins];
         };
       }
       else if (modeForPanel === "x" || modeForPanel === "y") {
         var v = modeForPanel === "x" ? xVar : yVar;
-        var vals = modeForPanel === "x" ? xVals : yVals;
+        var vals = modeForPanel === "x" ? xPositive : yPositive;
         var kSeq = (classBreaks && classBreaks.length)
           ? Math.max(3, Math.min(9, classBreaks.length + 1)) : 7;
         var seq = seqScheme((meta.scheme || "blues").toLowerCase(), kSeq);
         if (!Array.isArray(seq) || seq.length < 3) seq = d3.schemeBlues[kSeq];
         palette.scale = classScale(vals, seq, classKind, classBreaks);
         palette.colorFn = function (row) {
-          if (!row || !Number.isFinite(+row[v])) return "#ccc";
-          return palette.scale(+row[v]);
+          if (!row || !Number.isFinite(num(row[v]))) return "#ccc";
+          if (zeroNeutral && num(row[v]) === 0) return "#e2e8f0";
+          return palette.scale(num(row[v]));
         };
         palette.varLabel = modeForPanel === "x" ? xLab : yLab;
       }
@@ -465,7 +497,7 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
         var xRank = d3.scaleLinear().domain(d3.extent(xVals)).range([0, 1]);
         var yRank = d3.scaleLinear().domain(d3.extent(yVals)).range([0, 1]);
         var diffs = activeRows.map(function (d) {
-          var xv = +d[xVar], yv = +d[yVar];
+          var xv = num(d[xVar]), yv = num(d[yVar]);
           if (!Number.isFinite(xv) || !Number.isFinite(yv)) return NaN;
           return meta.comparable ? (yv - xv) : (yRank(yv) - xRank(xv));
         }).filter(Number.isFinite);
@@ -474,10 +506,10 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
         var divColors = divScheme((meta.scheme || "rdbu").toLowerCase(), 9);
         palette.diffScale = d3.scaleQuantize().domain([-absMax, absMax]).range(divColors);
         palette.colorFn = function (row) {
-          if (!row || !Number.isFinite(+row[xVar]) || !Number.isFinite(+row[yVar])) return "#ccc";
+          if (!row || !Number.isFinite(num(row[xVar])) || !Number.isFinite(num(row[yVar]))) return "#ccc";
           var dv = meta.comparable
-            ? (+row[yVar] - +row[xVar])
-            : (yRank(+row[yVar]) - xRank(+row[xVar]));
+            ? (num(row[yVar]) - num(row[xVar]))
+            : (yRank(num(row[yVar])) - xRank(num(row[xVar])));
           return palette.diffScale(dv);
         };
         palette.diffExtent = [-absMax, absMax];
@@ -487,7 +519,7 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
       }
       else if (modeForPanel === "ratio") {
         var ratios = activeRows.map(function (d) {
-          var xv = +d[xVar], yv = +d[yVar];
+          var xv = num(d[xVar]), yv = num(d[yVar]);
           if (!Number.isFinite(xv) || !Number.isFinite(yv) || xv === 0) return NaN;
           return yv / xv;
         }).filter(function (v) { return Number.isFinite(v) && v > 0; });
@@ -498,7 +530,7 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
         palette.ratioScale = d3.scaleQuantize().domain([-absMax2, absMax2]).range(divColors2);
         palette.colorFn = function (row) {
           if (!row) return "#ccc";
-          var xv = +row[xVar], yv = +row[yVar];
+          var xv = num(row[xVar]), yv = num(row[yVar]);
           if (!Number.isFinite(xv) || !Number.isFinite(yv) || xv === 0) return "#ccc";
           return palette.ratioScale(Math.log(yv / xv));
         };
@@ -519,11 +551,11 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
     function tipHTML(row, name, palette) {
       if (!row) return "<strong>" + esc(name) + "</strong><br/><span style='color:#94a3b8'>no data</span>";
       var lines = ["<strong>" + esc(name) + "</strong>"];
-      var xv = +row[palette.xVar], yv = hasYvar ? +row[palette.yVar] : null;
+      var xv = num(row[palette.xVar]), yv = hasYvar ? num(row[palette.yVar]) : null;
       if (palette.mode === "bivariate") {
         var xi = palette.xScale(xv), yi = palette.yScale(yv);
-        lines.push(esc(palette.xLab) + ": " + fmt(xv) + " <span style='color:#94a3b8'>(" + binLabel(palette.xScale, xi) + ")</span>");
-        lines.push(esc(palette.yLab) + ": " + fmt(yv) + " <span style='color:#94a3b8'>(" + binLabel(palette.yScale, yi) + ")</span>");
+        lines.push(esc(palette.xLab) + ": " + fmt(xv) + (Number.isFinite(xv) ? " <span style='color:#94a3b8'>(" + binLabel(palette.xScale, xi) + ")</span>" : ""));
+        lines.push(esc(palette.yLab) + ": " + fmt(yv) + (Number.isFinite(yv) ? " <span style='color:#94a3b8'>(" + binLabel(palette.yScale, yi) + ")</span>" : ""));
       } else if (palette.mode === "x") {
         lines.push(esc(palette.xLab) + ": " + fmt(xv));
       } else if (palette.mode === "y") {
@@ -532,7 +564,7 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
         lines.push(esc(palette.xLab) + ": " + fmt(xv));
         lines.push(esc(palette.yLab) + ": " + fmt(yv));
         if (palette.comparable) lines.push("Diff (y − x): " + fmt(yv - xv));
-        else lines.push("Rank diff (y − x): " + d3.format("+.2f")(palette.yRank(yv) - palette.xRank(xv)));
+        else if (Number.isFinite(xv) && Number.isFinite(yv)) lines.push("Rank diff (y − x): " + d3.format("+.2f")(palette.yRank(yv) - palette.xRank(xv)));
       } else if (palette.mode === "ratio") {
         lines.push(esc(palette.xLab) + ": " + fmt(xv));
         lines.push(esc(palette.yLab) + ": " + fmt(yv));
@@ -657,15 +689,37 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
         .filter(Number.isFinite);
       return out.length ? out : null;
     }
-    function buildProjection() {
+    function buildProjection(fitFC) {
       var preset = (meta.projection || "").toLowerCase();
+      var auto = null;
       if (!preset) {
-        if (layerName === "states" || layerName === "nation" || meta.geo === "us") {
+        var geoName = String(meta.geo || "").toLowerCase();
+        if (layerName === "states" || layerName === "nation" || geoName === "us") {
           preset = "albers_usa";
-        } else if (meta.geo === "texas") {
+        } else if (geoName === "texas" || /^(texas|tx)[_-]/.test(geoName)) {
+          // texas_districts and other Texas files get the same Texas-tuned
+          // projection as the county file, so every Texas map has the same
+          // shape.  Before v0.8.13 only geo(texas) did, and the others were
+          // drawn with the national projection, which tilts Texas.
           preset = "albers_tx";
         } else {
+          // Any other geography: an Albers projection centred on the
+          // features themselves, with the standard parallels one sixth of
+          // the way in from the south and north edges.  The national
+          // composite (albers_usa) is kept only for a file that spans most
+          // of the country, where its Alaska and Hawaii insets are wanted.
           preset = "albers_usa";
+          try {
+            var bb = d3.geoBounds(fitFC);
+            var lon0 = bb[0][0], lat0 = bb[0][1], lon1 = bb[1][0], lat1 = bb[1][1];
+            var ok = [lon0, lat0, lon1, lat1].every(Number.isFinite);
+            if (ok && lon1 >= lon0 && (lon1 - lon0) < 40 && (lat1 - lat0) < 25 &&
+                (lat1 - lat0) > 0) {
+              preset = "albers";
+              auto = { lon: (lon0 + lon1) / 2, lat: (lat0 + lat1) / 2,
+                       p1: lat0 + (lat1 - lat0) / 6, p2: lat1 - (lat1 - lat0) / 6 };
+            }
+          } catch (e) { /* keep albers_usa */ }
         }
       }
 
@@ -689,6 +743,10 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
           break;
         case "albers":
           proj = d3.geoAlbers();
+          if (auto) {
+            proj.rotate([-auto.lon, 0]).center([0, auto.lat])
+                .parallels([auto.p1, auto.p2]);
+          }
           break;
         case "mercator":
           proj = d3.geoMercator();
@@ -733,8 +791,10 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
       //   1. meta.projection -- explicit preset (albers_usa|albers_tx|albers|mercator)
       //   2. Auto-default driven by geo / layer:
       //        layer = states|nation OR geo = us   -> albers_usa (CONUS composite)
-      //        geo   = texas                        -> albers_tx  (Texas-tuned)
-      //        anything else                         -> albers_usa (legacy default)
+      //        geo   = texas, texas_*, tx_*         -> albers_tx  (Texas-tuned)
+      //        anything else                         -> albers centred on the
+      //                                                 features (albers_usa if
+      //                                                 they span the country)
       //   3. Numeric overrides (meta.rotate, meta.parallels, meta.center) layer
       //      on top of the chosen preset.  Pipe-separated lists like "27.5|35.5".
       //
@@ -742,7 +802,7 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
       // the panhandle's top edge that occurs when geoAlbersUsa()'s CONUS-wide
       // standard parallels (29.5/45.5) and -96 rotation are applied to a
       // Texas-only viewport.  See v0.6.1 notes in sparkta2_map.ado.
-      var projection = buildProjection();
+      var projection = buildProjection(fc);
       projection.fitExtent(
         [[margin.left, margin.top], [w - margin.right, h - margin.bottom]],
         fc
@@ -828,12 +888,34 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
 
     // Dissolved / referenced overlay geometry, computed once per overlay.
     var _overlayCache = {};
+    var _ovSeq = 0;   // makes mask ids unique across panels and repaints
     function overlayFeatures(ov) {
       var ck = ov.kind + ":" + ov.key;
       if (_overlayCache[ck]) return _overlayCache[ck];
       var out = [];
       if (isGeoJSON) {
-        // No arcs to merge/mesh — overlays need a TopoJSON input.
+        // A GeoJSON file has no shared arcs, so topojson.merge cannot
+        // dissolve it.  For a group variable, collect each group's member
+        // polygons instead; paintOverlays() draws their common outline with
+        // an SVG mask.  An object token (states, nation) names a second
+        // layer, which a GeoJSON file does not have: nothing to draw.
+        if (ov.kind !== "object") {
+          var gj = {};
+          features.forEach(function (f) {
+            var row = index.get(padId(f.id, idwidth));
+            var v = row ? row["o__" + ov.key] : null;
+            if (v == null || v === "" || !f.geometry) return;
+            (gj[v] = gj[v] || []).push(f.geometry);
+          });
+          Object.keys(gj).sort().forEach(function (v) {
+            out.push({ type: "Feature",
+                       properties: { __ovname: v, __undissolved: true },
+                       geometry: { type: "GeometryCollection", geometries: gj[v] } });
+          });
+        } else if (typeof console !== "undefined" && console.warn) {
+          console.warn("sparkta2: overlay '" + ov.key + "' needs a TopoJSON " +
+                       "file with that object; this map uses a GeoJSON file.");
+        }
         _overlayCache[ck] = out;
         return out;
       }
@@ -887,12 +969,56 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
            .attr("stroke-dasharray", dashBase.split(" ")
               .map(function (d0) { return +d0 / k; }).join(" "));
         }
-        g.selectAll("path").data(feats).enter().append("path")
-          .attr("d", panel.pathGen)
-          .attr("fill", "none")
-          .attr("stroke", col)
-          .attr("stroke-linejoin", "round")
-          .attr("pointer-events", "none");
+        if (feats[0].properties && feats[0].properties.__undissolved) {
+          // GeoJSON input: each group is a set of separate polygons.  Draw
+          // every group with a stroke twice the asked width and hide the
+          // inner half with a mask shaped like the group, so the borders
+          // between members of one group disappear and only the group's
+          // outline is left.  The mask also covers the groups drawn after
+          // this one, so a border shared by two groups is drawn once and
+          // every line has the same width.  The mask shapes carry a thin
+          // stroke of their own, which closes the hairline gaps that
+          // per-feature simplification leaves between neighbours.
+          _ovSeq += 1;
+          var uid = "s2ov" + _ovSeq + "_";
+          var defs = g.append("defs");
+          feats.forEach(function (f, i) {
+            defs.append("path").attr("id", uid + "p" + i)
+              .attr("d", panel.pathGen(f) || "");
+          });
+          feats.forEach(function (f, i) {
+            var m = defs.append("mask").attr("id", uid + "m" + i)
+              .attr("maskUnits", "userSpaceOnUse")
+              .attr("x", -panel.w).attr("y", -panel.h)
+              .attr("width", 3 * panel.w).attr("height", 3 * panel.h);
+            m.append("rect").attr("x", -panel.w).attr("y", -panel.h)
+              .attr("width", 3 * panel.w).attr("height", 3 * panel.h)
+              .attr("fill", "#fff").attr("stroke", "none");
+            for (var j = i; j < feats.length; j++) {
+              m.append("use").attr("href", "#" + uid + "p" + j)
+                .attr("fill", "#000").attr("stroke", "#000")
+                .attr("stroke-width", 0.6).attr("stroke-dasharray", "none")
+                .attr("stroke-linejoin", "round");
+            }
+          });
+          // the visible half of a 2w stroke is w wide
+          g.attr("data-w", 2 * w).attr("stroke-width", 2 * w / k);
+          feats.forEach(function (f, i) {
+            g.append("use").attr("href", "#" + uid + "p" + i)
+              .attr("mask", "url(#" + uid + "m" + i + ")")
+              .attr("fill", "none")
+              .attr("stroke", col)
+              .attr("stroke-linejoin", "round")
+              .attr("pointer-events", "none");
+          });
+        } else {
+          g.selectAll("path").data(feats).enter().append("path")
+            .attr("d", panel.pathGen)
+            .attr("fill", "none")
+            .attr("stroke", col)
+            .attr("stroke-linejoin", "round")
+            .attr("pointer-events", "none");
+        }
         // Group-name labels at polygon centroids (dissolved overlays only).
         // A multi-part dissolve (a region with islands, or a scattered
         // highlight set like "key study counties") gets its label at the
@@ -902,7 +1028,8 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
           if (!f.properties || !f.properties.__ovname) return;
           var target = f;
           var geom = f.geometry;
-          if (geom && geom.type === "MultiPolygon" && geom.coordinates.length > 1) {
+          if (geom && geom.type === "MultiPolygon" && geom.coordinates.length > 1 &&
+              !f.properties.__undissolved) {
             var best = null, bestA = -1;
             geom.coordinates.forEach(function (coords) {
               var part = { type: "Feature", properties: {},
@@ -1049,7 +1176,8 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
           if (d.lat == null || d.lon == null) return;
           var xy = panel.projection([+d.lon, +d.lat]);
           if (!xy) return;
-          var v = +d[palette.xVar];
+          var v = num(d[palette.xVar]);
+          if (!Number.isFinite(v)) return;
           points.push({ x: xy[0], y: xy[1], v: v, name: d.name, id: d.id, row: d });
         });
       } else {
@@ -1058,7 +1186,7 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
           if (!row || !passes(row)) return;
           var c = panel.pathGen.centroid(f);
           if (!c || isNaN(c[0])) return;
-          var v = +row[palette.xVar];
+          var v = num(row[palette.xVar]);
           if (!Number.isFinite(v)) return;
           points.push({ x: c[0], y: c[1], v: v, name: row.name, id: row.id, row: row });
         });
@@ -1194,6 +1322,27 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
         .text(lblTxt);
     }
 
+    // Length of a legend text in the 12px sans-serif that .legend text uses.
+    // It is measured on a canvas because an SVG text in a hidden tab or
+    // iframe measures 0.
+    var legendCtx = document.createElement("canvas").getContext("2d");
+    function legendLength(s) {
+      legendCtx.font = "12px sans-serif";
+      return legendCtx.measureText(s).width;
+    }
+
+    // Write an axis label of the bivariate legend, with its arrow, and return
+    // its length.  A label longer than maxLen ends in "…" and shows its full
+    // text on hover.
+    function axisLabel(textSel, label, maxLen) {
+      label = String(label);
+      var n = label.length, s = label + " →";
+      while (n > 1 && legendLength(s) > maxLen) s = label.slice(0, --n).trim() + "… →";
+      textSel.text(s);
+      if (n < label.length) textSel.append("title").text(label);
+      return legendLength(s);
+    }
+
     function drawLegend(panel, palette) {
       panel.gLegend.selectAll("*").remove();
       var lx = panel.w - panel.margin.right + 14;
@@ -1207,22 +1356,41 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
 
       if (palette.mode === "bivariate") {
         var k = Math.max(14, Math.min(24, Math.round((panel.margin.right - 60) / nBins)));
-        panel.gLegend.append("text").attr("x", 0).attr("y", -8)
+        var side = nBins * k;
+        var legendTitle = panel.gLegend.append("text").attr("x", 0).attr("y", -8)
           .attr("font-weight", 600).text("Bivariate scale");
         d3.cross(d3.range(nBins), d3.range(nBins)).forEach(function (pair) {
           var i = pair[0], j = pair[1];
           panel.gLegend.append("rect")
             .attr("x", i * k).attr("y", (nBins - 1 - j) * k)
             .attr("width", k).attr("height", k)
-            .attr("fill", biv[j * nBins + i]);
+            .attr("fill", biv[j + i * nBins]);   // i = x class, j = y class, as in colorFn
         });
-        panel.gLegend.append("text").attr("x", 0).attr("y", nBins * k + 14).text(palette.xLab + " →");
-        panel.gLegend.append("text")
-          .attr("transform", "translate(" + (nBins * k + 12) + "," + (nBins * k) + ") rotate(-90)")
-          .text(palette.yLab + " →");
+        axisLabel(panel.gLegend.append("text").attr("x", 0).attr("y", side + 14),
+          palette.xLab, panel.margin.right - 16);
+        // The y label rises from the foot of the squares.  If it is longer than
+        // they are, the squares move down by the difference, so that the label
+        // ends below the title.  It may use the height of the map, less the
+        // text under the squares.
+        var under = meta.zeroneutral ? 37 : 18;
+        var yLen = axisLabel(panel.gLegend.append("text")
+          .attr("transform", "translate(" + (side + 12) + "," + side + ") rotate(-90)"),
+          palette.yLab, Math.max(side, panel.h - ly - under));
+        if (yLen > side) {
+          legendTitle.attr("y", -8 - (yLen - side));
+          panel.gLegend.attr("transform", "translate(" + lx + "," + (ly + yLen - side) + ")");
+        }
+        if (meta.zeroneutral) {
+          panel.gLegend.append("rect")
+            .attr("x", 0).attr("y", nBins * k + 24)
+            .attr("width", 10).attr("height", 10).attr("fill", "#e2e8f0");
+          panel.gLegend.append("text").attr("x", 15).attr("y", nBins * k + 33)
+            .text(meta.zerolabel || "Zero in both");
+        }
       }
       else if (palette.mode === "x" || palette.mode === "y") {
         drawSeqLegend(panel, palette.scale, palette.varLabel);
+        if (meta.zeroneutral) drawZeroCapacityKey(panel, 160);
       }
       else if (palette.mode === "diff") {
         var title = palette.comparable
@@ -1252,6 +1420,14 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
         else lbl = fmt(quantiles[i - 1]) + " – " + fmt(quantiles[i]);
         panel.gLegend.append("text").attr("x", bw + 6).attr("y", i * bh + bh / 2 + 4).text(lbl);
       });
+    }
+
+    function drawZeroCapacityKey(panel, y) {
+      panel.gLegend.append("rect")
+        .attr("x", 0).attr("y", y)
+        .attr("width", 10).attr("height", 10).attr("fill", "#e2e8f0");
+      panel.gLegend.append("text").attr("x", 15).attr("y", y + 9)
+        .text(meta.zerolabel || "Zero");
     }
 
     function drawDivLegend(panel, scale, label) {
@@ -1350,7 +1526,10 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
 
       // v0.8.0 Layers section: one checkbox per toggleable layer.
       var canLabel = showLabels && renderType !== "hexbin" && renderType !== "points";
-      if (overlays.length || raster || canLabel) {
+      var drawableOv = overlays.filter(function (ov) {
+        try { return overlayFeatures(ov).length > 0; } catch (e) { return true; }
+      });
+      if (drawableOv.length || raster || canLabel) {
         controlsRoot.append("h3").style("margin-top", "14px").text("Layers");
         var lbox = controlsRoot.append("div").attr("class", "layerbox");
         var layerToggle = function (key, text) {
@@ -1364,7 +1543,11 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
           lab.append("span").text(text);
         };
         overlays.forEach(function (ov) {
-          layerToggle("ov_" + ov.key, ov.label || ov.key);
+          // no checkbox for an overlay this map cannot draw (an object the
+          // geography file does not have)
+          var n = 0;
+          try { n = overlayFeatures(ov).length; } catch (e) { n = 1; }
+          if (n) layerToggle("ov_" + ov.key, ov.label || ov.key);
         });
         if (raster)   layerToggle("raster", raster.label || "Raster image");
         if (canLabel) layerToggle("labels", "Name labels");
@@ -1801,14 +1984,15 @@ h1{font-size:1.5rem;margin:0 0 4px;color:var(--ink);}
 </script>
 </head><body>
 <div class="wrap">
-<h1>All of v0.8.0 in one call</h1>
-<p class="sub">dashtab(level) flips county values vs region averages collapsed onto the same county geometry - x overlays(region keystudy) x maplabels x filters x sliders x search x swap x export</p>
+<h1>Tabs, overlays, labels, and filters in one call</h1>
+<p class="sub">dashtab(level) switches between county values and region averages on the same county map. The overlays, name labels, filters, slider, search, swap, and export work on both tabs.</p>
 <div class="dashtabs" id="dashtabs"></div>
 <div class="panels">
   <div class="card controls" id="controls"></div>
   <div class="card mapcard"><svg id="map"></svg><div id="panels"></div><div id="chart-footer"></div></div>
 </div>
 <div id="datatable"></div>
+<p class="note">Demonstration data: random numbers, not real county or district rates.</p>
 </div><div id="tooltip"></div>
 <script>
 (function(){if(window.parent===window)return;
@@ -1833,6 +2017,7 @@ window.__SPARKTA2_TABS__ = [
 "comparable":0,"swap":1,"download":1,"multiples":0,
 "datatable":1,"animate":0,
 "tx2036style":1,"downloadpos":"below",
+"zeroneutral":0,"zerolabel":"",
 "projection":"","rotate":"","parallels":"","center":"",
 "classes":"jenks","breaksstr":"","scalebar":1,"northarrow":0,
 "basemapcolor":"#cbd5e1","basemapwidth":0.6,
@@ -1846,19 +2031,19 @@ window.__SPARKTA2_TABS__ = [
 "controls":
 {"filters":[{"var":"region","label":"Comptroller economic region","values":["Alamo","Capital","Central Texas","Gulf Coast","High Plains","Metroplex","Northwest","South Texas","Southeast","Upper East","Upper Rio Grande","West Texas"]}],"sliders":[{"var":"poverty_rate","label":"Poverty rate (%)","min":8,"max":28}],"tooltipvars":[],"overlays":[{"kind":"groupvar","key":"region","label":"Comptroller economic region","color":"#1B2D55"},{"kind":"groupvar","key":"keystudy","label":"Key study counties (demo)","color":"#D44500","dash":"dashed"}]},
 "data":[
-        {"id":"48091","name":"Comal","x":10.2,"y":23.799999,"f__region":"Alamo","s__poverty_rate":10.2,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48091","name":"Comal","x":10.2,"y":23.8,"f__region":"Alamo","s__poverty_rate":10.2,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48019","name":"Bandera","x":24.200001,"y":10.1,"f__region":"Alamo","s__poverty_rate":24.200001,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48019","name":"Bandera","x":24.2,"y":10.1,"f__region":"Alamo","s__poverty_rate":24.2,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48187","name":"Guadalupe","x":25.200001,"y":15.5,"f__region":"Alamo","s__poverty_rate":25.200001,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48187","name":"Guadalupe","x":25.2,"y":15.5,"f__region":"Alamo","s__poverty_rate":25.2,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48123","name":"DeWitt","x":23.6,"y":21.700001,"f__region":"Alamo","s__poverty_rate":23.6,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48123","name":"DeWitt","x":23.6,"y":21.7,"f__region":"Alamo","s__poverty_rate":23.6,"o__region":"Alamo","o__keystudy":""}
 ,
         {"id":"48013","name":"Atascosa","x":8.5,"y":14.4,"f__region":"Alamo","s__poverty_rate":8.5,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48029","name":"Bexar","x":24.9,"y":23.299999,"f__region":"Alamo","s__poverty_rate":24.9,"o__region":"Alamo","o__keystudy":"Key study counties (demo)"}
+        {"id":"48029","name":"Bexar","x":24.9,"y":23.3,"f__region":"Alamo","s__poverty_rate":24.9,"o__region":"Alamo","o__keystudy":"Key study counties (demo)"}
 ,
-        {"id":"48285","name":"Lavaca","x":17.799999,"y":29.9,"f__region":"Alamo","s__poverty_rate":17.799999,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48285","name":"Lavaca","x":17.8,"y":29.9,"f__region":"Alamo","s__poverty_rate":17.8,"o__region":"Alamo","o__keystudy":""}
 ,
         {"id":"48175","name":"Goliad","x":24.1,"y":14.2,"f__region":"Alamo","s__poverty_rate":24.1,"o__region":"Alamo","o__keystudy":""}
 ,
@@ -1870,19 +2055,19 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48259","name":"Kendall","x":13.3,"y":30.5,"f__region":"Alamo","s__poverty_rate":13.3,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48325","name":"Medina","x":8.5,"y":26.200001,"f__region":"Alamo","s__poverty_rate":8.5,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48325","name":"Medina","x":8.5,"y":26.2,"f__region":"Alamo","s__poverty_rate":8.5,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48265","name":"Kerr","x":24.700001,"y":25.5,"f__region":"Alamo","s__poverty_rate":24.700001,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48265","name":"Kerr","x":24.7,"y":25.5,"f__region":"Alamo","s__poverty_rate":24.7,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48171","name":"Gillespie","x":26.700001,"y":22.6,"f__region":"Alamo","s__poverty_rate":26.700001,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48171","name":"Gillespie","x":26.7,"y":22.6,"f__region":"Alamo","s__poverty_rate":26.7,"o__region":"Alamo","o__keystudy":""}
 ,
         {"id":"48469","name":"Victoria","x":22.1,"y":11.4,"f__region":"Alamo","s__poverty_rate":22.1,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48177","name":"Gonzales","x":9.8999996,"y":19.5,"f__region":"Alamo","s__poverty_rate":9.8999996,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48177","name":"Gonzales","x":9.9,"y":19.5,"f__region":"Alamo","s__poverty_rate":9.9,"o__region":"Alamo","o__keystudy":""}
 ,
         {"id":"48255","name":"Karnes","x":28,"y":31.9,"f__region":"Alamo","s__poverty_rate":28,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48493","name":"Wilson","x":16.700001,"y":10.6,"f__region":"Alamo","s__poverty_rate":16.700001,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48493","name":"Wilson","x":16.7,"y":10.6,"f__region":"Alamo","s__poverty_rate":16.7,"o__region":"Alamo","o__keystudy":""}
 ,
         {"id":"48055","name":"Caldwell","x":21,"y":23.4,"f__region":"Capital","s__poverty_rate":21,"o__region":"Capital","o__keystudy":""}
 ,
@@ -1894,7 +2079,7 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48031","name":"Blanco","x":24.1,"y":26.1,"f__region":"Capital","s__poverty_rate":24.1,"o__region":"Capital","o__keystudy":""}
 ,
-        {"id":"48209","name":"Hays","x":15.6,"y":31.700001,"f__region":"Capital","s__poverty_rate":15.6,"o__region":"Capital","o__keystudy":""}
+        {"id":"48209","name":"Hays","x":15.6,"y":31.7,"f__region":"Capital","s__poverty_rate":15.6,"o__region":"Capital","o__keystudy":""}
 ,
         {"id":"48299","name":"Llano","x":9.5,"y":29.4,"f__region":"Capital","s__poverty_rate":9.5,"o__region":"Capital","o__keystudy":""}
 ,
@@ -1904,23 +2089,23 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48053","name":"Burnet","x":13.3,"y":30.6,"f__region":"Capital","s__poverty_rate":13.3,"o__region":"Capital","o__keystudy":""}
 ,
-        {"id":"48293","name":"Limestone","x":20.700001,"y":15.8,"f__region":"Central Texas","s__poverty_rate":20.700001,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48293","name":"Limestone","x":20.7,"y":15.8,"f__region":"Central Texas","s__poverty_rate":20.7,"o__region":"Central Texas","o__keystudy":""}
 ,
         {"id":"48289","name":"Leon","x":16.5,"y":16.1,"f__region":"Central Texas","s__poverty_rate":16.5,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48193","name":"Hamilton","x":13,"y":30.299999,"f__region":"Central Texas","s__poverty_rate":13,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48193","name":"Hamilton","x":13,"y":30.3,"f__region":"Central Texas","s__poverty_rate":13,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48161","name":"Freestone","x":9.3999996,"y":23.9,"f__region":"Central Texas","s__poverty_rate":9.3999996,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48161","name":"Freestone","x":9.4,"y":23.9,"f__region":"Central Texas","s__poverty_rate":9.4,"o__region":"Central Texas","o__keystudy":""}
 ,
         {"id":"48313","name":"Madison","x":13,"y":12.3,"f__region":"Central Texas","s__poverty_rate":13,"o__region":"Central Texas","o__keystudy":""}
 ,
         {"id":"48411","name":"San Saba","x":24.4,"y":26.5,"f__region":"Central Texas","s__poverty_rate":24.4,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48027","name":"Bell","x":9.8999996,"y":12.1,"f__region":"Central Texas","s__poverty_rate":9.8999996,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48027","name":"Bell","x":9.9,"y":12.1,"f__region":"Central Texas","s__poverty_rate":9.9,"o__region":"Central Texas","o__keystudy":""}
 ,
         {"id":"48185","name":"Grimes","x":16.1,"y":17.5,"f__region":"Central Texas","s__poverty_rate":16.1,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48217","name":"Hill","x":19.1,"y":25.799999,"f__region":"Central Texas","s__poverty_rate":19.1,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48217","name":"Hill","x":19.1,"y":25.8,"f__region":"Central Texas","s__poverty_rate":19.1,"o__region":"Central Texas","o__keystudy":""}
 ,
         {"id":"48145","name":"Falls","x":16.5,"y":14.7,"f__region":"Central Texas","s__poverty_rate":16.5,"o__region":"Central Texas","o__keystudy":""}
 ,
@@ -1928,11 +2113,11 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48035","name":"Bosque","x":15.6,"y":22.1,"f__region":"Central Texas","s__poverty_rate":15.6,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48477","name":"Washington","x":19.700001,"y":25.299999,"f__region":"Central Texas","s__poverty_rate":19.700001,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48477","name":"Washington","x":19.7,"y":25.3,"f__region":"Central Texas","s__poverty_rate":19.7,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48331","name":"Milam","x":24.200001,"y":15.9,"f__region":"Central Texas","s__poverty_rate":24.200001,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48331","name":"Milam","x":24.2,"y":15.9,"f__region":"Central Texas","s__poverty_rate":24.2,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48333","name":"Mills","x":23.700001,"y":12.4,"f__region":"Central Texas","s__poverty_rate":23.700001,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48333","name":"Mills","x":23.7,"y":12.4,"f__region":"Central Texas","s__poverty_rate":23.7,"o__region":"Central Texas","o__keystudy":""}
 ,
         {"id":"48281","name":"Lampasas","x":22.4,"y":14.5,"f__region":"Central Texas","s__poverty_rate":22.4,"o__region":"Central Texas","o__keystudy":""}
 ,
@@ -1940,33 +2125,33 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48041","name":"Brazos","x":22.1,"y":11,"f__region":"Central Texas","s__poverty_rate":22.1,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48395","name":"Robertson","x":8,"y":16.299999,"f__region":"Central Texas","s__poverty_rate":8,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48395","name":"Robertson","x":8,"y":16.3,"f__region":"Central Texas","s__poverty_rate":8,"o__region":"Central Texas","o__keystudy":""}
 ,
         {"id":"48051","name":"Burleson","x":15.4,"y":14.6,"f__region":"Central Texas","s__poverty_rate":15.4,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48071","name":"Chambers","x":12.2,"y":30.700001,"f__region":"Gulf Coast","s__poverty_rate":12.2,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48071","name":"Chambers","x":12.2,"y":30.7,"f__region":"Gulf Coast","s__poverty_rate":12.2,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48473","name":"Waller","x":16.299999,"y":14.6,"f__region":"Gulf Coast","s__poverty_rate":16.299999,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48473","name":"Waller","x":16.3,"y":14.6,"f__region":"Gulf Coast","s__poverty_rate":16.3,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48471","name":"Walker","x":16.200001,"y":21.9,"f__region":"Gulf Coast","s__poverty_rate":16.200001,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48471","name":"Walker","x":16.2,"y":21.9,"f__region":"Gulf Coast","s__poverty_rate":16.2,"o__region":"Gulf Coast","o__keystudy":""}
 ,
         {"id":"48015","name":"Austin","x":21,"y":22,"f__region":"Gulf Coast","s__poverty_rate":21,"o__region":"Gulf Coast","o__keystudy":""}
 ,
         {"id":"48157","name":"Fort Bend","x":14.8,"y":22.9,"f__region":"Gulf Coast","s__poverty_rate":14.8,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48089","name":"Colorado","x":9.8000002,"y":11,"f__region":"Gulf Coast","s__poverty_rate":9.8000002,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48089","name":"Colorado","x":9.8,"y":11,"f__region":"Gulf Coast","s__poverty_rate":9.8,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48039","name":"Brazoria","x":25.200001,"y":22.700001,"f__region":"Gulf Coast","s__poverty_rate":25.200001,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48039","name":"Brazoria","x":25.2,"y":22.7,"f__region":"Gulf Coast","s__poverty_rate":25.2,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48291","name":"Liberty","x":8.1000004,"y":27,"f__region":"Gulf Coast","s__poverty_rate":8.1000004,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48291","name":"Liberty","x":8.1,"y":27,"f__region":"Gulf Coast","s__poverty_rate":8.1,"o__region":"Gulf Coast","o__keystudy":""}
 ,
         {"id":"48481","name":"Wharton","x":15.6,"y":10.1,"f__region":"Gulf Coast","s__poverty_rate":15.6,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48167","name":"Galveston","x":12.8,"y":24.700001,"f__region":"Gulf Coast","s__poverty_rate":12.8,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48167","name":"Galveston","x":12.8,"y":24.7,"f__region":"Gulf Coast","s__poverty_rate":12.8,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48339","name":"Montgomery","x":17.200001,"y":16.700001,"f__region":"Gulf Coast","s__poverty_rate":17.200001,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48339","name":"Montgomery","x":17.2,"y":16.7,"f__region":"Gulf Coast","s__poverty_rate":17.2,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48321","name":"Matagorda","x":25.299999,"y":31.5,"f__region":"Gulf Coast","s__poverty_rate":25.299999,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48321","name":"Matagorda","x":25.3,"y":31.5,"f__region":"Gulf Coast","s__poverty_rate":25.3,"o__region":"Gulf Coast","o__keystudy":""}
 ,
         {"id":"48201","name":"Harris","x":27.4,"y":30.4,"f__region":"Gulf Coast","s__poverty_rate":27.4,"o__region":"Gulf Coast","o__keystudy":"Key study counties (demo)"}
 ,
@@ -1978,13 +2163,13 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48341","name":"Moore","x":23.9,"y":15,"f__region":"High Plains","s__poverty_rate":23.9,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48129","name":"Donley","x":25.6,"y":28.299999,"f__region":"High Plains","s__poverty_rate":25.6,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48129","name":"Donley","x":25.6,"y":28.3,"f__region":"High Plains","s__poverty_rate":25.6,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48501","name":"Yoakum","x":20.4,"y":10.6,"f__region":"High Plains","s__poverty_rate":20.4,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48011","name":"Armstrong","x":12.4,"y":21.1,"f__region":"High Plains","s__poverty_rate":12.4,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48445","name":"Terry","x":25.799999,"y":23.5,"f__region":"High Plains","s__poverty_rate":25.799999,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48445","name":"Terry","x":25.8,"y":23.5,"f__region":"High Plains","s__poverty_rate":25.8,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48169","name":"Garza","x":12.3,"y":12.9,"f__region":"High Plains","s__poverty_rate":12.3,"o__region":"High Plains","o__keystudy":""}
 ,
@@ -1992,7 +2177,7 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48069","name":"Castro","x":14.3,"y":15.9,"f__region":"High Plains","s__poverty_rate":14.3,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48303","name":"Lubbock","x":24.700001,"y":22.799999,"f__region":"High Plains","s__poverty_rate":24.700001,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48303","name":"Lubbock","x":24.7,"y":22.8,"f__region":"High Plains","s__poverty_rate":24.7,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48483","name":"Wheeler","x":15,"y":26.6,"f__region":"High Plains","s__poverty_rate":15,"o__region":"High Plains","o__keystudy":""}
 ,
@@ -2004,43 +2189,43 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48017","name":"Bailey","x":12.4,"y":23,"f__region":"High Plains","s__poverty_rate":12.4,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48153","name":"Floyd","x":16.799999,"y":21.4,"f__region":"High Plains","s__poverty_rate":16.799999,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48153","name":"Floyd","x":16.8,"y":21.4,"f__region":"High Plains","s__poverty_rate":16.8,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48279","name":"Lamb","x":13.4,"y":23.299999,"f__region":"High Plains","s__poverty_rate":13.4,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48279","name":"Lamb","x":13.4,"y":23.3,"f__region":"High Plains","s__poverty_rate":13.4,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48179","name":"Gray","x":16.5,"y":20.299999,"f__region":"High Plains","s__poverty_rate":16.5,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48179","name":"Gray","x":16.5,"y":20.3,"f__region":"High Plains","s__poverty_rate":16.5,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48421","name":"Sherman","x":16.299999,"y":23.9,"f__region":"High Plains","s__poverty_rate":16.299999,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48421","name":"Sherman","x":16.3,"y":23.9,"f__region":"High Plains","s__poverty_rate":16.3,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48075","name":"Childress","x":21.1,"y":18.700001,"f__region":"High Plains","s__poverty_rate":21.1,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48075","name":"Childress","x":21.1,"y":18.7,"f__region":"High Plains","s__poverty_rate":21.1,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48345","name":"Motley","x":14.6,"y":29,"f__region":"High Plains","s__poverty_rate":14.6,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48191","name":"Hall","x":16.4,"y":16.1,"f__region":"High Plains","s__poverty_rate":16.4,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48437","name":"Swisher","x":13,"y":28.700001,"f__region":"High Plains","s__poverty_rate":13,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48437","name":"Swisher","x":13,"y":28.7,"f__region":"High Plains","s__poverty_rate":13,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48045","name":"Briscoe","x":9.6000004,"y":15.1,"f__region":"High Plains","s__poverty_rate":9.6000004,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48045","name":"Briscoe","x":9.6,"y":15.1,"f__region":"High Plains","s__poverty_rate":9.6,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48195","name":"Hansford","x":16.9,"y":28.9,"f__region":"High Plains","s__poverty_rate":16.9,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48269","name":"King","x":21.1,"y":10.2,"f__region":"High Plains","s__poverty_rate":21.1,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48357","name":"Ochiltree","x":27.299999,"y":15.8,"f__region":"High Plains","s__poverty_rate":27.299999,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48357","name":"Ochiltree","x":27.3,"y":15.8,"f__region":"High Plains","s__poverty_rate":27.3,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48117","name":"Deaf Smith","x":14,"y":24.1,"f__region":"High Plains","s__poverty_rate":14,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48381","name":"Randall","x":22.4,"y":16.6,"f__region":"High Plains","s__poverty_rate":22.4,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48205","name":"Hartley","x":17.700001,"y":14.7,"f__region":"High Plains","s__poverty_rate":17.700001,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48205","name":"Hartley","x":17.7,"y":14.7,"f__region":"High Plains","s__poverty_rate":17.7,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48295","name":"Lipscomb","x":22.799999,"y":22.1,"f__region":"High Plains","s__poverty_rate":22.799999,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48295","name":"Lipscomb","x":22.8,"y":22.1,"f__region":"High Plains","s__poverty_rate":22.8,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48111","name":"Dallam","x":25.5,"y":15.8,"f__region":"High Plains","s__poverty_rate":25.5,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48065","name":"Carson","x":24.9,"y":27.1,"f__region":"High Plains","s__poverty_rate":24.9,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48087","name":"Collingsworth","x":28,"y":21.200001,"f__region":"High Plains","s__poverty_rate":28,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48087","name":"Collingsworth","x":28,"y":21.2,"f__region":"High Plains","s__poverty_rate":28,"o__region":"High Plains","o__keystudy":""}
 ,
         {"id":"48219","name":"Hockley","x":11.1,"y":16.5,"f__region":"High Plains","s__poverty_rate":11.1,"o__region":"High Plains","o__keystudy":""}
 ,
@@ -2050,23 +2235,23 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48079","name":"Cochran","x":13.3,"y":15.4,"f__region":"High Plains","s__poverty_rate":13.3,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48211","name":"Hemphill","x":13.3,"y":27.200001,"f__region":"High Plains","s__poverty_rate":13.3,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48211","name":"Hemphill","x":13.3,"y":27.2,"f__region":"High Plains","s__poverty_rate":13.3,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48397","name":"Rockwall","x":16.6,"y":22.799999,"f__region":"Metroplex","s__poverty_rate":16.6,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48397","name":"Rockwall","x":16.6,"y":22.8,"f__region":"Metroplex","s__poverty_rate":16.6,"o__region":"Metroplex","o__keystudy":""}
 ,
         {"id":"48113","name":"Dallas","x":18,"y":13.9,"f__region":"Metroplex","s__poverty_rate":18,"o__region":"Metroplex","o__keystudy":"Key study counties (demo)"}
 ,
-        {"id":"48349","name":"Navarro","x":20.799999,"y":18.799999,"f__region":"Metroplex","s__poverty_rate":20.799999,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48349","name":"Navarro","x":20.8,"y":18.8,"f__region":"Metroplex","s__poverty_rate":20.8,"o__region":"Metroplex","o__keystudy":""}
 ,
         {"id":"48439","name":"Tarrant","x":17.1,"y":27.6,"f__region":"Metroplex","s__poverty_rate":17.1,"o__region":"Metroplex","o__keystudy":"Key study counties (demo)"}
 ,
         {"id":"48367","name":"Parker","x":13.1,"y":25.6,"f__region":"Metroplex","s__poverty_rate":13.1,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48363","name":"Palo Pinto","x":20.1,"y":21.299999,"f__region":"Metroplex","s__poverty_rate":20.1,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48363","name":"Palo Pinto","x":20.1,"y":21.3,"f__region":"Metroplex","s__poverty_rate":20.1,"o__region":"Metroplex","o__keystudy":""}
 ,
         {"id":"48097","name":"Cooke","x":27.9,"y":21.6,"f__region":"Metroplex","s__poverty_rate":27.9,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48181","name":"Grayson","x":22.6,"y":24.799999,"f__region":"Metroplex","s__poverty_rate":22.6,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48181","name":"Grayson","x":22.6,"y":24.8,"f__region":"Metroplex","s__poverty_rate":22.6,"o__region":"Metroplex","o__keystudy":""}
 ,
         {"id":"48497","name":"Wise","x":16.1,"y":13.6,"f__region":"Metroplex","s__poverty_rate":16.1,"o__region":"Metroplex","o__keystudy":""}
 ,
@@ -2076,21 +2261,21 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48257","name":"Kaufman","x":9.5,"y":14.7,"f__region":"Metroplex","s__poverty_rate":9.5,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48147","name":"Fannin","x":18.799999,"y":26.1,"f__region":"Metroplex","s__poverty_rate":18.799999,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48147","name":"Fannin","x":18.8,"y":26.1,"f__region":"Metroplex","s__poverty_rate":18.8,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48221","name":"Hood","x":27.4,"y":22.700001,"f__region":"Metroplex","s__poverty_rate":27.4,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48221","name":"Hood","x":27.4,"y":22.7,"f__region":"Metroplex","s__poverty_rate":27.4,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48231","name":"Hunt","x":9.6000004,"y":14.1,"f__region":"Metroplex","s__poverty_rate":9.6000004,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48231","name":"Hunt","x":9.6,"y":14.1,"f__region":"Metroplex","s__poverty_rate":9.6,"o__region":"Metroplex","o__keystudy":""}
 ,
         {"id":"48251","name":"Johnson","x":14.3,"y":26.5,"f__region":"Metroplex","s__poverty_rate":14.3,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48139","name":"Ellis","x":23.299999,"y":12.8,"f__region":"Metroplex","s__poverty_rate":23.299999,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48139","name":"Ellis","x":23.3,"y":12.8,"f__region":"Metroplex","s__poverty_rate":23.3,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48121","name":"Denton","x":23.299999,"y":21.9,"f__region":"Metroplex","s__poverty_rate":23.299999,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48121","name":"Denton","x":23.3,"y":21.9,"f__region":"Metroplex","s__poverty_rate":23.3,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48143","name":"Erath","x":13.3,"y":29.200001,"f__region":"Metroplex","s__poverty_rate":13.3,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48143","name":"Erath","x":13.3,"y":29.2,"f__region":"Metroplex","s__poverty_rate":13.3,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48399","name":"Runnels","x":21.1,"y":20.200001,"f__region":"Northwest","s__poverty_rate":21.1,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48399","name":"Runnels","x":21.1,"y":20.2,"f__region":"Northwest","s__poverty_rate":21.1,"o__region":"Northwest","o__keystudy":""}
 ,
         {"id":"48275","name":"Knox","x":10.7,"y":12.5,"f__region":"Northwest","s__poverty_rate":10.7,"o__region":"Northwest","o__keystudy":""}
 ,
@@ -2098,25 +2283,25 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48417","name":"Shackelford","x":12.9,"y":20.5,"f__region":"Northwest","s__poverty_rate":12.9,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48353","name":"Nolan","x":26.799999,"y":12.5,"f__region":"Northwest","s__poverty_rate":26.799999,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48353","name":"Nolan","x":26.8,"y":12.5,"f__region":"Northwest","s__poverty_rate":26.8,"o__region":"Northwest","o__keystudy":""}
 ,
         {"id":"48433","name":"Stonewall","x":11.5,"y":31.1,"f__region":"Northwest","s__poverty_rate":11.5,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48133","name":"Eastland","x":25.6,"y":30.799999,"f__region":"Northwest","s__poverty_rate":25.6,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48133","name":"Eastland","x":25.6,"y":30.8,"f__region":"Northwest","s__poverty_rate":25.6,"o__region":"Northwest","o__keystudy":""}
 ,
         {"id":"48503","name":"Young","x":15.9,"y":22.4,"f__region":"Northwest","s__poverty_rate":15.9,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48237","name":"Jack","x":25.799999,"y":15.4,"f__region":"Northwest","s__poverty_rate":25.799999,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48237","name":"Jack","x":25.8,"y":15.4,"f__region":"Northwest","s__poverty_rate":25.8,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48101","name":"Cottle","x":8.1999998,"y":25.9,"f__region":"Northwest","s__poverty_rate":8.1999998,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48101","name":"Cottle","x":8.2,"y":25.9,"f__region":"Northwest","s__poverty_rate":8.2,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48049","name":"Brown","x":20.700001,"y":18,"f__region":"Northwest","s__poverty_rate":20.700001,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48049","name":"Brown","x":20.7,"y":18,"f__region":"Northwest","s__poverty_rate":20.7,"o__region":"Northwest","o__keystudy":""}
 ,
         {"id":"48415","name":"Scurry","x":12,"y":10.5,"f__region":"Northwest","s__poverty_rate":12,"o__region":"Northwest","o__keystudy":""}
 ,
         {"id":"48253","name":"Jones","x":9.5,"y":20.1,"f__region":"Northwest","s__poverty_rate":9.5,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48077","name":"Clay","x":26.299999,"y":20.1,"f__region":"Northwest","s__poverty_rate":26.299999,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48077","name":"Clay","x":26.3,"y":20.1,"f__region":"Northwest","s__poverty_rate":26.3,"o__region":"Northwest","o__keystudy":""}
 ,
         {"id":"48335","name":"Mitchell","x":25.4,"y":28.9,"f__region":"Northwest","s__poverty_rate":25.4,"o__region":"Northwest","o__keystudy":""}
 ,
@@ -2126,15 +2311,15 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48485","name":"Wichita","x":25.1,"y":31,"f__region":"Northwest","s__poverty_rate":25.1,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48093","name":"Comanche","x":23.799999,"y":19.299999,"f__region":"Northwest","s__poverty_rate":23.799999,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48093","name":"Comanche","x":23.8,"y":19.3,"f__region":"Northwest","s__poverty_rate":23.8,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48059","name":"Callahan","x":11.3,"y":18.299999,"f__region":"Northwest","s__poverty_rate":11.3,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48059","name":"Callahan","x":11.3,"y":18.3,"f__region":"Northwest","s__poverty_rate":11.3,"o__region":"Northwest","o__keystudy":""}
 ,
         {"id":"48207","name":"Haskell","x":16,"y":11.3,"f__region":"Northwest","s__poverty_rate":16,"o__region":"Northwest","o__keystudy":""}
 ,
         {"id":"48263","name":"Kent","x":15.4,"y":13.5,"f__region":"Northwest","s__poverty_rate":15.4,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48083","name":"Coleman","x":19.700001,"y":29.799999,"f__region":"Northwest","s__poverty_rate":19.700001,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48083","name":"Coleman","x":19.7,"y":29.8,"f__region":"Northwest","s__poverty_rate":19.7,"o__region":"Northwest","o__keystudy":""}
 ,
         {"id":"48009","name":"Archer","x":16.4,"y":10.7,"f__region":"Northwest","s__poverty_rate":16.4,"o__region":"Northwest","o__keystudy":""}
 ,
@@ -2142,67 +2327,67 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48197","name":"Hardeman","x":19,"y":11.1,"f__region":"Northwest","s__poverty_rate":19,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48151","name":"Fisher","x":27.9,"y":24.299999,"f__region":"Northwest","s__poverty_rate":27.9,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48151","name":"Fisher","x":27.9,"y":24.3,"f__region":"Northwest","s__poverty_rate":27.9,"o__region":"Northwest","o__keystudy":""}
 ,
         {"id":"48429","name":"Stephens","x":23,"y":26.9,"f__region":"Northwest","s__poverty_rate":23,"o__region":"Northwest","o__keystudy":""}
 ,
         {"id":"48447","name":"Throckmorton","x":22.4,"y":21.1,"f__region":"Northwest","s__poverty_rate":22.4,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48441","name":"Taylor","x":21.4,"y":31.700001,"f__region":"Northwest","s__poverty_rate":21.4,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48441","name":"Taylor","x":21.4,"y":31.7,"f__region":"Northwest","s__poverty_rate":21.4,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48409","name":"San Patricio","x":20.700001,"y":17.4,"f__region":"South Texas","s__poverty_rate":20.700001,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48409","name":"San Patricio","x":20.7,"y":17.4,"f__region":"South Texas","s__poverty_rate":20.7,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48025","name":"Bee","x":27.1,"y":17.4,"f__region":"South Texas","s__poverty_rate":27.1,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48355","name":"Nueces","x":27.4,"y":13.9,"f__region":"South Texas","s__poverty_rate":27.4,"o__region":"South Texas","o__keystudy":"Key study counties (demo)"}
 ,
-        {"id":"48261","name":"Kenedy","x":25.6,"y":29.299999,"f__region":"South Texas","s__poverty_rate":25.6,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48261","name":"Kenedy","x":25.6,"y":29.3,"f__region":"South Texas","s__poverty_rate":25.6,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48505","name":"Zapata","x":8.5,"y":24.1,"f__region":"South Texas","s__poverty_rate":8.5,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48131","name":"Duval","x":14.2,"y":11.3,"f__region":"South Texas","s__poverty_rate":14.2,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48247","name":"Jim Hogg","x":12.8,"y":18.700001,"f__region":"South Texas","s__poverty_rate":12.8,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48247","name":"Jim Hogg","x":12.8,"y":18.7,"f__region":"South Texas","s__poverty_rate":12.8,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48463","name":"Uvalde","x":13.4,"y":17,"f__region":"South Texas","s__poverty_rate":13.4,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48215","name":"Hidalgo","x":27.1,"y":31.9,"f__region":"South Texas","s__poverty_rate":27.1,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48007","name":"Aransas","x":25.799999,"y":11.9,"f__region":"South Texas","s__poverty_rate":25.799999,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48007","name":"Aransas","x":25.8,"y":11.9,"f__region":"South Texas","s__poverty_rate":25.8,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48127","name":"Dimmit","x":8.3999996,"y":30.4,"f__region":"South Texas","s__poverty_rate":8.3999996,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48127","name":"Dimmit","x":8.4,"y":30.4,"f__region":"South Texas","s__poverty_rate":8.4,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48273","name":"Kleberg","x":21.299999,"y":30.700001,"f__region":"South Texas","s__poverty_rate":21.299999,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48273","name":"Kleberg","x":21.3,"y":30.7,"f__region":"South Texas","s__poverty_rate":21.3,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48047","name":"Brooks","x":10,"y":16.1,"f__region":"South Texas","s__poverty_rate":10,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48507","name":"Zavala","x":10.7,"y":20.200001,"f__region":"South Texas","s__poverty_rate":10.7,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48507","name":"Zavala","x":10.7,"y":20.2,"f__region":"South Texas","s__poverty_rate":10.7,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48385","name":"Real","x":16,"y":16.5,"f__region":"South Texas","s__poverty_rate":16,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48061","name":"Cameron","x":27.799999,"y":24.1,"f__region":"South Texas","s__poverty_rate":27.799999,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48061","name":"Cameron","x":27.8,"y":24.1,"f__region":"South Texas","s__poverty_rate":27.8,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48323","name":"Maverick","x":24.200001,"y":29.4,"f__region":"South Texas","s__poverty_rate":24.200001,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48323","name":"Maverick","x":24.2,"y":29.4,"f__region":"South Texas","s__poverty_rate":24.2,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48283","name":"La Salle","x":20.700001,"y":15.8,"f__region":"South Texas","s__poverty_rate":20.700001,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48283","name":"La Salle","x":20.7,"y":15.8,"f__region":"South Texas","s__poverty_rate":20.7,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48137","name":"Edwards","x":9.3999996,"y":26.700001,"f__region":"South Texas","s__poverty_rate":9.3999996,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48137","name":"Edwards","x":9.4,"y":26.7,"f__region":"South Texas","s__poverty_rate":9.4,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48391","name":"Refugio","x":26.1,"y":23.5,"f__region":"South Texas","s__poverty_rate":26.1,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48271","name":"Kinney","x":24.299999,"y":16.6,"f__region":"South Texas","s__poverty_rate":24.299999,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48271","name":"Kinney","x":24.3,"y":16.6,"f__region":"South Texas","s__poverty_rate":24.3,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48489","name":"Willacy","x":18.9,"y":23.299999,"f__region":"South Texas","s__poverty_rate":18.9,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48489","name":"Willacy","x":18.9,"y":23.3,"f__region":"South Texas","s__poverty_rate":18.9,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48427","name":"Starr","x":21.1,"y":10.1,"f__region":"South Texas","s__poverty_rate":21.1,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48249","name":"Jim Wells","x":21.4,"y":16.6,"f__region":"South Texas","s__poverty_rate":21.4,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48479","name":"Webb","x":25.1,"y":26.799999,"f__region":"South Texas","s__poverty_rate":25.1,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48479","name":"Webb","x":25.1,"y":26.8,"f__region":"South Texas","s__poverty_rate":25.1,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48311","name":"McMullen","x":26,"y":14.6,"f__region":"South Texas","s__poverty_rate":26,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48465","name":"Val Verde","x":18.799999,"y":13,"f__region":"South Texas","s__poverty_rate":18.799999,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48465","name":"Val Verde","x":18.8,"y":13,"f__region":"South Texas","s__poverty_rate":18.8,"o__region":"South Texas","o__keystudy":""}
 ,
         {"id":"48297","name":"Live Oak","x":16.6,"y":10.2,"f__region":"South Texas","s__poverty_rate":16.6,"o__region":"South Texas","o__keystudy":""}
 ,
@@ -2214,71 +2399,71 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48455","name":"Trinity","x":12.9,"y":24,"f__region":"Southeast","s__poverty_rate":12.9,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48347","name":"Nacogdoches","x":27.299999,"y":16.1,"f__region":"Southeast","s__poverty_rate":27.299999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48347","name":"Nacogdoches","x":27.3,"y":16.1,"f__region":"Southeast","s__poverty_rate":27.3,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48225","name":"Houston","x":9.1000004,"y":22.9,"f__region":"Southeast","s__poverty_rate":9.1000004,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48225","name":"Houston","x":9.1,"y":22.9,"f__region":"Southeast","s__poverty_rate":9.1,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48351","name":"Newton","x":27.6,"y":21.799999,"f__region":"Southeast","s__poverty_rate":27.6,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48351","name":"Newton","x":27.6,"y":21.8,"f__region":"Southeast","s__poverty_rate":27.6,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48403","name":"Sabine","x":17.5,"y":29.799999,"f__region":"Southeast","s__poverty_rate":17.5,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48403","name":"Sabine","x":17.5,"y":29.8,"f__region":"Southeast","s__poverty_rate":17.5,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48005","name":"Angelina","x":22.700001,"y":24.9,"f__region":"Southeast","s__poverty_rate":22.700001,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48005","name":"Angelina","x":22.7,"y":24.9,"f__region":"Southeast","s__poverty_rate":22.7,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48373","name":"Polk","x":22.799999,"y":24.799999,"f__region":"Southeast","s__poverty_rate":22.799999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48373","name":"Polk","x":22.8,"y":24.8,"f__region":"Southeast","s__poverty_rate":22.8,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48245","name":"Jefferson","x":12.1,"y":25.799999,"f__region":"Southeast","s__poverty_rate":12.1,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48245","name":"Jefferson","x":12.1,"y":25.8,"f__region":"Southeast","s__poverty_rate":12.1,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48407","name":"San Jacinto","x":9.6999998,"y":21.299999,"f__region":"Southeast","s__poverty_rate":9.6999998,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48407","name":"San Jacinto","x":9.7,"y":21.3,"f__region":"Southeast","s__poverty_rate":9.7,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48457","name":"Tyler","x":23.299999,"y":21.5,"f__region":"Southeast","s__poverty_rate":23.299999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48457","name":"Tyler","x":23.3,"y":21.5,"f__region":"Southeast","s__poverty_rate":23.3,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48241","name":"Jasper","x":16.4,"y":22.799999,"f__region":"Southeast","s__poverty_rate":16.4,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48241","name":"Jasper","x":16.4,"y":22.8,"f__region":"Southeast","s__poverty_rate":16.4,"o__region":"Southeast","o__keystudy":""}
 ,
         {"id":"48419","name":"Shelby","x":25,"y":11.6,"f__region":"Southeast","s__poverty_rate":25,"o__region":"Southeast","o__keystudy":""}
 ,
         {"id":"48067","name":"Cass","x":12.6,"y":10.7,"f__region":"Upper East","s__poverty_rate":12.6,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48183","name":"Gregg","x":27.700001,"y":12.2,"f__region":"Upper East","s__poverty_rate":27.700001,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48183","name":"Gregg","x":27.7,"y":12.2,"f__region":"Upper East","s__poverty_rate":27.7,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48277","name":"Lamar","x":10.1,"y":22.200001,"f__region":"Upper East","s__poverty_rate":10.1,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48277","name":"Lamar","x":10.1,"y":22.2,"f__region":"Upper East","s__poverty_rate":10.1,"o__region":"Upper East","o__keystudy":""}
 ,
         {"id":"48159","name":"Franklin","x":12.6,"y":14.8,"f__region":"Upper East","s__poverty_rate":12.6,"o__region":"Upper East","o__keystudy":""}
 ,
         {"id":"48073","name":"Cherokee","x":25.5,"y":16.9,"f__region":"Upper East","s__poverty_rate":25.5,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48423","name":"Smith","x":11.9,"y":25.299999,"f__region":"Upper East","s__poverty_rate":11.9,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48423","name":"Smith","x":11.9,"y":25.3,"f__region":"Upper East","s__poverty_rate":11.9,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48499","name":"Wood","x":17.299999,"y":12.8,"f__region":"Upper East","s__poverty_rate":17.299999,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48499","name":"Wood","x":17.3,"y":12.8,"f__region":"Upper East","s__poverty_rate":17.3,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48223","name":"Hopkins","x":18.799999,"y":26.5,"f__region":"Upper East","s__poverty_rate":18.799999,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48223","name":"Hopkins","x":18.8,"y":26.5,"f__region":"Upper East","s__poverty_rate":18.8,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48001","name":"Anderson","x":20.799999,"y":10.6,"f__region":"Upper East","s__poverty_rate":20.799999,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48001","name":"Anderson","x":20.8,"y":10.6,"f__region":"Upper East","s__poverty_rate":20.8,"o__region":"Upper East","o__keystudy":""}
 ,
         {"id":"48063","name":"Camp","x":19.1,"y":25.1,"f__region":"Upper East","s__poverty_rate":19.1,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48401","name":"Rusk","x":16.799999,"y":14.7,"f__region":"Upper East","s__poverty_rate":16.799999,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48401","name":"Rusk","x":16.8,"y":14.7,"f__region":"Upper East","s__poverty_rate":16.8,"o__region":"Upper East","o__keystudy":""}
 ,
         {"id":"48037","name":"Bowie","x":24.6,"y":23.6,"f__region":"Upper East","s__poverty_rate":24.6,"o__region":"Upper East","o__keystudy":""}
 ,
         {"id":"48449","name":"Titus","x":24.6,"y":22.1,"f__region":"Upper East","s__poverty_rate":24.6,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48387","name":"Red River","x":10.5,"y":19.200001,"f__region":"Upper East","s__poverty_rate":10.5,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48387","name":"Red River","x":10.5,"y":19.2,"f__region":"Upper East","s__poverty_rate":10.5,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48213","name":"Henderson","x":17.1,"y":19.299999,"f__region":"Upper East","s__poverty_rate":17.1,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48213","name":"Henderson","x":17.1,"y":19.3,"f__region":"Upper East","s__poverty_rate":17.1,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48119","name":"Delta","x":20.200001,"y":13.4,"f__region":"Upper East","s__poverty_rate":20.200001,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48119","name":"Delta","x":20.2,"y":13.4,"f__region":"Upper East","s__poverty_rate":20.2,"o__region":"Upper East","o__keystudy":""}
 ,
         {"id":"48315","name":"Marion","x":23.6,"y":29.5,"f__region":"Upper East","s__poverty_rate":23.6,"o__region":"Upper East","o__keystudy":""}
 ,
         {"id":"48203","name":"Harrison","x":25,"y":13.7,"f__region":"Upper East","s__poverty_rate":25,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48379","name":"Rains","x":14.3,"y":28.700001,"f__region":"Upper East","s__poverty_rate":14.3,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48379","name":"Rains","x":14.3,"y":28.7,"f__region":"Upper East","s__poverty_rate":14.3,"o__region":"Upper East","o__keystudy":""}
 ,
         {"id":"48459","name":"Upshur","x":20.5,"y":16,"f__region":"Upper East","s__poverty_rate":20.5,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48365","name":"Panola","x":15.7,"y":22.700001,"f__region":"Upper East","s__poverty_rate":15.7,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48365","name":"Panola","x":15.7,"y":22.7,"f__region":"Upper East","s__poverty_rate":15.7,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48467","name":"Van Zandt","x":12.6,"y":25.299999,"f__region":"Upper East","s__poverty_rate":12.6,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48467","name":"Van Zandt","x":12.6,"y":25.3,"f__region":"Upper East","s__poverty_rate":12.6,"o__region":"Upper East","o__keystudy":""}
 ,
         {"id":"48343","name":"Morris","x":8.5,"y":14.2,"f__region":"Upper East","s__poverty_rate":8.5,"o__region":"Upper East","o__keystudy":""}
 ,
@@ -2292,47 +2477,47 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48043","name":"Brewster","x":12.6,"y":16.4,"f__region":"Upper Rio Grande","s__poverty_rate":12.6,"o__region":"Upper Rio Grande","o__keystudy":""}
 ,
-        {"id":"48377","name":"Presidio","x":21.299999,"y":17.299999,"f__region":"Upper Rio Grande","s__poverty_rate":21.299999,"o__region":"Upper Rio Grande","o__keystudy":""}
+        {"id":"48377","name":"Presidio","x":21.3,"y":17.3,"f__region":"Upper Rio Grande","s__poverty_rate":21.3,"o__region":"Upper Rio Grande","o__keystudy":""}
 ,
-        {"id":"48307","name":"McCulloch","x":14.2,"y":29.799999,"f__region":"West Texas","s__poverty_rate":14.2,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48307","name":"McCulloch","x":14.2,"y":29.8,"f__region":"West Texas","s__poverty_rate":14.2,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48003","name":"Andrews","x":13.5,"y":14.9,"f__region":"West Texas","s__poverty_rate":13.5,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48095","name":"Concho","x":9.3000002,"y":18.4,"f__region":"West Texas","s__poverty_rate":9.3000002,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48095","name":"Concho","x":9.3,"y":18.4,"f__region":"West Texas","s__poverty_rate":9.3,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48435","name":"Sutton","x":18.4,"y":11.1,"f__region":"West Texas","s__poverty_rate":18.4,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48033","name":"Borden","x":18.700001,"y":31.4,"f__region":"West Texas","s__poverty_rate":18.700001,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48033","name":"Borden","x":18.7,"y":31.4,"f__region":"West Texas","s__poverty_rate":18.7,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48103","name":"Crane","x":21.6,"y":21.799999,"f__region":"West Texas","s__poverty_rate":21.6,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48103","name":"Crane","x":21.6,"y":21.8,"f__region":"West Texas","s__poverty_rate":21.6,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48115","name":"Dawson","x":26.299999,"y":29.200001,"f__region":"West Texas","s__poverty_rate":26.299999,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48115","name":"Dawson","x":26.3,"y":29.2,"f__region":"West Texas","s__poverty_rate":26.3,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48301","name":"Loving","x":26.1,"y":22,"f__region":"West Texas","s__poverty_rate":26.1,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48475","name":"Ward","x":16.4,"y":29.9,"f__region":"West Texas","s__poverty_rate":16.4,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48267","name":"Kimble","x":20.200001,"y":31.700001,"f__region":"West Texas","s__poverty_rate":20.200001,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48267","name":"Kimble","x":20.2,"y":31.7,"f__region":"West Texas","s__poverty_rate":20.2,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48081","name":"Coke","x":19.200001,"y":15.8,"f__region":"West Texas","s__poverty_rate":19.200001,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48081","name":"Coke","x":19.2,"y":15.8,"f__region":"West Texas","s__poverty_rate":19.2,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48173","name":"Glasscock","x":17.5,"y":27.299999,"f__region":"West Texas","s__poverty_rate":17.5,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48173","name":"Glasscock","x":17.5,"y":27.3,"f__region":"West Texas","s__poverty_rate":17.5,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48451","name":"Tom Green","x":25.9,"y":26.4,"f__region":"West Texas","s__poverty_rate":25.9,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48495","name":"Winkler","x":14.7,"y":24.9,"f__region":"West Texas","s__poverty_rate":14.7,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48165","name":"Gaines","x":25.200001,"y":11.6,"f__region":"West Texas","s__poverty_rate":25.200001,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48165","name":"Gaines","x":25.2,"y":11.6,"f__region":"West Texas","s__poverty_rate":25.2,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48383","name":"Reagan","x":14.2,"y":19,"f__region":"West Texas","s__poverty_rate":14.2,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48235","name":"Irion","x":12.7,"y":12.6,"f__region":"West Texas","s__poverty_rate":12.7,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48461","name":"Upton","x":9.5,"y":16.299999,"f__region":"West Texas","s__poverty_rate":9.5,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48461","name":"Upton","x":9.5,"y":16.3,"f__region":"West Texas","s__poverty_rate":9.5,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48317","name":"Martin","x":16.1,"y":23.700001,"f__region":"West Texas","s__poverty_rate":16.1,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48317","name":"Martin","x":16.1,"y":23.7,"f__region":"West Texas","s__poverty_rate":16.1,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48227","name":"Howard","x":18.1,"y":28.799999,"f__region":"West Texas","s__poverty_rate":18.1,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48227","name":"Howard","x":18.1,"y":28.8,"f__region":"West Texas","s__poverty_rate":18.1,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48327","name":"Menard","x":14.6,"y":30.5,"f__region":"West Texas","s__poverty_rate":14.6,"o__region":"West Texas","o__keystudy":""}
 ,
@@ -2342,15 +2527,15 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48413","name":"Schleicher","x":21.5,"y":14.9,"f__region":"West Texas","s__poverty_rate":21.5,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48371","name":"Pecos","x":18.799999,"y":25.799999,"f__region":"West Texas","s__poverty_rate":18.799999,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48371","name":"Pecos","x":18.8,"y":25.8,"f__region":"West Texas","s__poverty_rate":18.8,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48389","name":"Reeves","x":26.799999,"y":24.9,"f__region":"West Texas","s__poverty_rate":26.799999,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48389","name":"Reeves","x":26.8,"y":24.9,"f__region":"West Texas","s__poverty_rate":26.8,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48431","name":"Sterling","x":10.1,"y":19.4,"f__region":"West Texas","s__poverty_rate":10.1,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48443","name":"Terrell","x":19.9,"y":30.9,"f__region":"West Texas","s__poverty_rate":19.9,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48135","name":"Ector","x":9.6999998,"y":20.700001,"f__region":"West Texas","s__poverty_rate":9.6999998,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48135","name":"Ector","x":9.7,"y":20.7,"f__region":"West Texas","s__poverty_rate":9.7,"o__region":"West Texas","o__keystudy":""}
 ,
         {"id":"48105","name":"Crockett","x":13.3,"y":24.1,"f__region":"West Texas","s__poverty_rate":13.3,"o__region":"West Texas","o__keystudy":""}
 ]}}
@@ -2364,6 +2549,7 @@ window.__SPARKTA2_TABS__ = [
 "comparable":0,"swap":1,"download":1,"multiples":0,
 "datatable":1,"animate":0,
 "tx2036style":1,"downloadpos":"below",
+"zeroneutral":0,"zerolabel":"",
 "projection":"","rotate":"","parallels":"","center":"",
 "classes":"jenks","breaksstr":"","scalebar":1,"northarrow":0,
 "basemapcolor":"#cbd5e1","basemapwidth":0.6,
@@ -2375,443 +2561,443 @@ window.__SPARKTA2_TABS__ = [
 "bins":3,"width":980,"height":828
 },
 "controls":
-{"filters":[{"var":"region","label":"Comptroller economic region","values":["Alamo","Capital","Central Texas","Gulf Coast","High Plains","Metroplex","Northwest","South Texas","Southeast","Upper East","Upper Rio Grande","West Texas"]}],"sliders":[{"var":"poverty_rate","label":"Poverty rate (%)","min":16.35,"max":20.059999}],"tooltipvars":[],"overlays":[{"kind":"groupvar","key":"region","label":"Comptroller economic region","color":"#1B2D55"},{"kind":"groupvar","key":"keystudy","label":"Key study counties (demo)","color":"#D44500","dash":"dashed"}]},
+{"filters":[{"var":"region","label":"Comptroller economic region","values":["Alamo","Capital","Central Texas","Gulf Coast","High Plains","Metroplex","Northwest","South Texas","Southeast","Upper East","Upper Rio Grande","West Texas"]}],"sliders":[{"var":"poverty_rate","label":"Poverty rate (%)","min":16.35,"max":20.06}],"tooltipvars":[],"overlays":[{"kind":"groupvar","key":"region","label":"Comptroller economic region","color":"#1B2D55"},{"kind":"groupvar","key":"keystudy","label":"Key study counties (demo)","color":"#D44500","dash":"dashed"}]},
 "data":[
-        {"id":"48091","name":"Comal","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48091","name":"Comal","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48019","name":"Bandera","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48019","name":"Bandera","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48187","name":"Guadalupe","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48187","name":"Guadalupe","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48123","name":"DeWitt","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48123","name":"DeWitt","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48013","name":"Atascosa","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48013","name":"Atascosa","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48029","name":"Bexar","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":"Key study counties (demo)"}
+        {"id":"48029","name":"Bexar","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":"Key study counties (demo)"}
 ,
-        {"id":"48285","name":"Lavaca","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48285","name":"Lavaca","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48175","name":"Goliad","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48175","name":"Goliad","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48239","name":"Jackson","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48239","name":"Jackson","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48057","name":"Calhoun","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48057","name":"Calhoun","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48163","name":"Frio","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48163","name":"Frio","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48259","name":"Kendall","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48259","name":"Kendall","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48325","name":"Medina","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48325","name":"Medina","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48265","name":"Kerr","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48265","name":"Kerr","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48171","name":"Gillespie","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48171","name":"Gillespie","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48469","name":"Victoria","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48469","name":"Victoria","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48177","name":"Gonzales","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48177","name":"Gonzales","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48255","name":"Karnes","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48255","name":"Karnes","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48493","name":"Wilson","x":18.542105,"y":21.610527,"f__region":"Alamo","s__poverty_rate":18.542105,"o__region":"Alamo","o__keystudy":""}
+        {"id":"48493","name":"Wilson","x":18.5421,"y":21.61053,"f__region":"Alamo","s__poverty_rate":18.5421,"o__region":"Alamo","o__keystudy":""}
 ,
-        {"id":"48055","name":"Caldwell","x":17.440001,"y":22.6,"f__region":"Capital","s__poverty_rate":17.440001,"o__region":"Capital","o__keystudy":""}
+        {"id":"48055","name":"Caldwell","x":17.44,"y":22.6,"f__region":"Capital","s__poverty_rate":17.44,"o__region":"Capital","o__keystudy":""}
 ,
-        {"id":"48149","name":"Fayette","x":17.440001,"y":22.6,"f__region":"Capital","s__poverty_rate":17.440001,"o__region":"Capital","o__keystudy":""}
+        {"id":"48149","name":"Fayette","x":17.44,"y":22.6,"f__region":"Capital","s__poverty_rate":17.44,"o__region":"Capital","o__keystudy":""}
 ,
-        {"id":"48453","name":"Travis","x":17.440001,"y":22.6,"f__region":"Capital","s__poverty_rate":17.440001,"o__region":"Capital","o__keystudy":"Key study counties (demo)"}
+        {"id":"48453","name":"Travis","x":17.44,"y":22.6,"f__region":"Capital","s__poverty_rate":17.44,"o__region":"Capital","o__keystudy":"Key study counties (demo)"}
 ,
-        {"id":"48021","name":"Bastrop","x":17.440001,"y":22.6,"f__region":"Capital","s__poverty_rate":17.440001,"o__region":"Capital","o__keystudy":""}
+        {"id":"48021","name":"Bastrop","x":17.44,"y":22.6,"f__region":"Capital","s__poverty_rate":17.44,"o__region":"Capital","o__keystudy":""}
 ,
-        {"id":"48031","name":"Blanco","x":17.440001,"y":22.6,"f__region":"Capital","s__poverty_rate":17.440001,"o__region":"Capital","o__keystudy":""}
+        {"id":"48031","name":"Blanco","x":17.44,"y":22.6,"f__region":"Capital","s__poverty_rate":17.44,"o__region":"Capital","o__keystudy":""}
 ,
-        {"id":"48209","name":"Hays","x":17.440001,"y":22.6,"f__region":"Capital","s__poverty_rate":17.440001,"o__region":"Capital","o__keystudy":""}
+        {"id":"48209","name":"Hays","x":17.44,"y":22.6,"f__region":"Capital","s__poverty_rate":17.44,"o__region":"Capital","o__keystudy":""}
 ,
-        {"id":"48299","name":"Llano","x":17.440001,"y":22.6,"f__region":"Capital","s__poverty_rate":17.440001,"o__region":"Capital","o__keystudy":""}
+        {"id":"48299","name":"Llano","x":17.44,"y":22.6,"f__region":"Capital","s__poverty_rate":17.44,"o__region":"Capital","o__keystudy":""}
 ,
-        {"id":"48287","name":"Lee","x":17.440001,"y":22.6,"f__region":"Capital","s__poverty_rate":17.440001,"o__region":"Capital","o__keystudy":""}
+        {"id":"48287","name":"Lee","x":17.44,"y":22.6,"f__region":"Capital","s__poverty_rate":17.44,"o__region":"Capital","o__keystudy":""}
 ,
-        {"id":"48491","name":"Williamson","x":17.440001,"y":22.6,"f__region":"Capital","s__poverty_rate":17.440001,"o__region":"Capital","o__keystudy":""}
+        {"id":"48491","name":"Williamson","x":17.44,"y":22.6,"f__region":"Capital","s__poverty_rate":17.44,"o__region":"Capital","o__keystudy":""}
 ,
-        {"id":"48053","name":"Burnet","x":17.440001,"y":22.6,"f__region":"Capital","s__poverty_rate":17.440001,"o__region":"Capital","o__keystudy":""}
+        {"id":"48053","name":"Burnet","x":17.44,"y":22.6,"f__region":"Capital","s__poverty_rate":17.44,"o__region":"Capital","o__keystudy":""}
 ,
-        {"id":"48293","name":"Limestone","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48293","name":"Limestone","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48289","name":"Leon","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48289","name":"Leon","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48193","name":"Hamilton","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48193","name":"Hamilton","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48161","name":"Freestone","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48161","name":"Freestone","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48313","name":"Madison","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48313","name":"Madison","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48411","name":"San Saba","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48411","name":"San Saba","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48027","name":"Bell","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48027","name":"Bell","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48185","name":"Grimes","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48185","name":"Grimes","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48217","name":"Hill","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48217","name":"Hill","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48145","name":"Falls","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48145","name":"Falls","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48309","name":"McLennan","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48309","name":"McLennan","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48035","name":"Bosque","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48035","name":"Bosque","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48477","name":"Washington","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48477","name":"Washington","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48331","name":"Milam","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48331","name":"Milam","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48333","name":"Mills","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48333","name":"Mills","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48281","name":"Lampasas","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48281","name":"Lampasas","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48099","name":"Coryell","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48099","name":"Coryell","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48041","name":"Brazos","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48041","name":"Brazos","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48395","name":"Robertson","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48395","name":"Robertson","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48051","name":"Burleson","x":18.049999,"y":19.244999,"f__region":"Central Texas","s__poverty_rate":18.049999,"o__region":"Central Texas","o__keystudy":""}
+        {"id":"48051","name":"Burleson","x":18.05,"y":19.245,"f__region":"Central Texas","s__poverty_rate":18.05,"o__region":"Central Texas","o__keystudy":""}
 ,
-        {"id":"48071","name":"Chambers","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48071","name":"Chambers","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48473","name":"Waller","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48473","name":"Waller","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48471","name":"Walker","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48471","name":"Walker","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48015","name":"Austin","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48015","name":"Austin","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48157","name":"Fort Bend","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48157","name":"Fort Bend","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48089","name":"Colorado","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48089","name":"Colorado","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48039","name":"Brazoria","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48039","name":"Brazoria","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48291","name":"Liberty","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48291","name":"Liberty","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48481","name":"Wharton","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48481","name":"Wharton","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48167","name":"Galveston","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48167","name":"Galveston","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48339","name":"Montgomery","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48339","name":"Montgomery","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48321","name":"Matagorda","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":""}
+        {"id":"48321","name":"Matagorda","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":""}
 ,
-        {"id":"48201","name":"Harris","x":17.069231,"y":22.015385,"f__region":"Gulf Coast","s__poverty_rate":17.069231,"o__region":"Gulf Coast","o__keystudy":"Key study counties (demo)"}
+        {"id":"48201","name":"Harris","x":17.06923,"y":22.01538,"f__region":"Gulf Coast","s__poverty_rate":17.06923,"o__region":"Gulf Coast","o__keystudy":"Key study counties (demo)"}
 ,
-        {"id":"48125","name":"Dickens","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48125","name":"Dickens","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48369","name":"Parmer","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48369","name":"Parmer","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48233","name":"Hutchinson","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48233","name":"Hutchinson","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48341","name":"Moore","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48341","name":"Moore","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48129","name":"Donley","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48129","name":"Donley","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48501","name":"Yoakum","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48501","name":"Yoakum","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48011","name":"Armstrong","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48011","name":"Armstrong","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48445","name":"Terry","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48445","name":"Terry","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48169","name":"Garza","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48169","name":"Garza","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48189","name":"Hale","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48189","name":"Hale","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48069","name":"Castro","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48069","name":"Castro","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48303","name":"Lubbock","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48303","name":"Lubbock","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48483","name":"Wheeler","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48483","name":"Wheeler","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48393","name":"Roberts","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48393","name":"Roberts","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48305","name":"Lynn","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48305","name":"Lynn","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48375","name":"Potter","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48375","name":"Potter","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48017","name":"Bailey","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48017","name":"Bailey","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48153","name":"Floyd","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48153","name":"Floyd","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48279","name":"Lamb","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48279","name":"Lamb","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48179","name":"Gray","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48179","name":"Gray","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48421","name":"Sherman","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48421","name":"Sherman","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48075","name":"Childress","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48075","name":"Childress","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48345","name":"Motley","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48345","name":"Motley","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48191","name":"Hall","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48191","name":"Hall","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48437","name":"Swisher","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48437","name":"Swisher","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48045","name":"Briscoe","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48045","name":"Briscoe","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48195","name":"Hansford","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48195","name":"Hansford","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48269","name":"King","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48269","name":"King","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48357","name":"Ochiltree","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48357","name":"Ochiltree","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48117","name":"Deaf Smith","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48117","name":"Deaf Smith","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48381","name":"Randall","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48381","name":"Randall","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48205","name":"Hartley","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48205","name":"Hartley","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48295","name":"Lipscomb","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48295","name":"Lipscomb","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48111","name":"Dallam","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48111","name":"Dallam","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48065","name":"Carson","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48065","name":"Carson","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48087","name":"Collingsworth","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48087","name":"Collingsworth","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48219","name":"Hockley","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48219","name":"Hockley","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48107","name":"Crosby","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48107","name":"Crosby","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48359","name":"Oldham","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48359","name":"Oldham","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48079","name":"Cochran","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48079","name":"Cochran","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48211","name":"Hemphill","x":16.858536,"y":20.236586,"f__region":"High Plains","s__poverty_rate":16.858536,"o__region":"High Plains","o__keystudy":""}
+        {"id":"48211","name":"Hemphill","x":16.85854,"y":20.23659,"f__region":"High Plains","s__poverty_rate":16.85854,"o__region":"High Plains","o__keystudy":""}
 ,
-        {"id":"48397","name":"Rockwall","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48397","name":"Rockwall","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48113","name":"Dallas","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":"Key study counties (demo)"}
+        {"id":"48113","name":"Dallas","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":"Key study counties (demo)"}
 ,
-        {"id":"48349","name":"Navarro","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48349","name":"Navarro","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48439","name":"Tarrant","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":"Key study counties (demo)"}
+        {"id":"48439","name":"Tarrant","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":"Key study counties (demo)"}
 ,
-        {"id":"48367","name":"Parker","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48367","name":"Parker","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48363","name":"Palo Pinto","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48363","name":"Palo Pinto","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48097","name":"Cooke","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48097","name":"Cooke","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48181","name":"Grayson","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48181","name":"Grayson","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48497","name":"Wise","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48497","name":"Wise","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48425","name":"Somervell","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48425","name":"Somervell","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48085","name":"Collin","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":"Key study counties (demo)"}
+        {"id":"48085","name":"Collin","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":"Key study counties (demo)"}
 ,
-        {"id":"48257","name":"Kaufman","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48257","name":"Kaufman","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48147","name":"Fannin","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48147","name":"Fannin","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48221","name":"Hood","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48221","name":"Hood","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48231","name":"Hunt","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48231","name":"Hunt","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48251","name":"Johnson","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48251","name":"Johnson","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48139","name":"Ellis","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48139","name":"Ellis","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48121","name":"Denton","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48121","name":"Denton","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48143","name":"Erath","x":18.194736,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.194736,"o__region":"Metroplex","o__keystudy":""}
+        {"id":"48143","name":"Erath","x":18.19474,"y":20.43158,"f__region":"Metroplex","s__poverty_rate":18.19474,"o__region":"Metroplex","o__keystudy":""}
 ,
-        {"id":"48399","name":"Runnels","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48399","name":"Runnels","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48275","name":"Knox","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48275","name":"Knox","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48023","name":"Baylor","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48023","name":"Baylor","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48417","name":"Shackelford","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48417","name":"Shackelford","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48353","name":"Nolan","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48353","name":"Nolan","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48433","name":"Stonewall","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48433","name":"Stonewall","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48133","name":"Eastland","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48133","name":"Eastland","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48503","name":"Young","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48503","name":"Young","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48237","name":"Jack","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48237","name":"Jack","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48101","name":"Cottle","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48101","name":"Cottle","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48049","name":"Brown","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48049","name":"Brown","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48415","name":"Scurry","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48415","name":"Scurry","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48253","name":"Jones","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48253","name":"Jones","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48077","name":"Clay","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48077","name":"Clay","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48335","name":"Mitchell","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48335","name":"Mitchell","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48487","name":"Wilbarger","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48487","name":"Wilbarger","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48155","name":"Foard","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48155","name":"Foard","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48485","name":"Wichita","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48485","name":"Wichita","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48093","name":"Comanche","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48093","name":"Comanche","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48059","name":"Callahan","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48059","name":"Callahan","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48207","name":"Haskell","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48207","name":"Haskell","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48263","name":"Kent","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48263","name":"Kent","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48083","name":"Coleman","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48083","name":"Coleman","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48009","name":"Archer","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48009","name":"Archer","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48337","name":"Montague","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48337","name":"Montague","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48197","name":"Hardeman","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48197","name":"Hardeman","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48151","name":"Fisher","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48151","name":"Fisher","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48429","name":"Stephens","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48429","name":"Stephens","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48447","name":"Throckmorton","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48447","name":"Throckmorton","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48441","name":"Taylor","x":18.26,"y":20.686666,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
+        {"id":"48441","name":"Taylor","x":18.26,"y":20.68667,"f__region":"Northwest","s__poverty_rate":18.26,"o__region":"Northwest","o__keystudy":""}
 ,
-        {"id":"48409","name":"San Patricio","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48409","name":"San Patricio","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48025","name":"Bee","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48025","name":"Bee","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48355","name":"Nueces","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":"Key study counties (demo)"}
+        {"id":"48355","name":"Nueces","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":"Key study counties (demo)"}
 ,
-        {"id":"48261","name":"Kenedy","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48261","name":"Kenedy","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48505","name":"Zapata","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48505","name":"Zapata","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48131","name":"Duval","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48131","name":"Duval","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48247","name":"Jim Hogg","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48247","name":"Jim Hogg","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48463","name":"Uvalde","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48463","name":"Uvalde","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48215","name":"Hidalgo","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48215","name":"Hidalgo","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48007","name":"Aransas","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48007","name":"Aransas","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48127","name":"Dimmit","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48127","name":"Dimmit","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48273","name":"Kleberg","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48273","name":"Kleberg","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48047","name":"Brooks","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48047","name":"Brooks","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48507","name":"Zavala","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48507","name":"Zavala","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48385","name":"Real","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48385","name":"Real","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48061","name":"Cameron","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48061","name":"Cameron","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48323","name":"Maverick","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48323","name":"Maverick","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48283","name":"La Salle","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48283","name":"La Salle","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48137","name":"Edwards","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48137","name":"Edwards","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48391","name":"Refugio","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48391","name":"Refugio","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48271","name":"Kinney","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48271","name":"Kinney","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48489","name":"Willacy","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48489","name":"Willacy","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48427","name":"Starr","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48427","name":"Starr","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48249","name":"Jim Wells","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48249","name":"Jim Wells","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48479","name":"Webb","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48479","name":"Webb","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48311","name":"McMullen","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48311","name":"McMullen","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48465","name":"Val Verde","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48465","name":"Val Verde","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48297","name":"Live Oak","x":19.621429,"y":19.910715,"f__region":"South Texas","s__poverty_rate":19.621429,"o__region":"South Texas","o__keystudy":""}
+        {"id":"48297","name":"Live Oak","x":19.62143,"y":19.91072,"f__region":"South Texas","s__poverty_rate":19.62143,"o__region":"South Texas","o__keystudy":""}
 ,
-        {"id":"48405","name":"San Augustine","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48405","name":"San Augustine","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48199","name":"Hardin","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48199","name":"Hardin","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48361","name":"Orange","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48361","name":"Orange","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48455","name":"Trinity","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48455","name":"Trinity","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48347","name":"Nacogdoches","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48347","name":"Nacogdoches","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48225","name":"Houston","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48225","name":"Houston","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48351","name":"Newton","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48351","name":"Newton","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48403","name":"Sabine","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48403","name":"Sabine","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48005","name":"Angelina","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48005","name":"Angelina","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48373","name":"Polk","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48373","name":"Polk","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48245","name":"Jefferson","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48245","name":"Jefferson","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48407","name":"San Jacinto","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48407","name":"San Jacinto","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48457","name":"Tyler","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48457","name":"Tyler","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48241","name":"Jasper","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48241","name":"Jasper","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48419","name":"Shelby","x":20.059999,"y":21.753332,"f__region":"Southeast","s__poverty_rate":20.059999,"o__region":"Southeast","o__keystudy":""}
+        {"id":"48419","name":"Shelby","x":20.06,"y":21.75333,"f__region":"Southeast","s__poverty_rate":20.06,"o__region":"Southeast","o__keystudy":""}
 ,
-        {"id":"48067","name":"Cass","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48067","name":"Cass","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48183","name":"Gregg","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48183","name":"Gregg","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48277","name":"Lamar","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48277","name":"Lamar","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48159","name":"Franklin","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48159","name":"Franklin","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48073","name":"Cherokee","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48073","name":"Cherokee","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48423","name":"Smith","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48423","name":"Smith","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48499","name":"Wood","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48499","name":"Wood","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48223","name":"Hopkins","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48223","name":"Hopkins","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48001","name":"Anderson","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48001","name":"Anderson","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48063","name":"Camp","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48063","name":"Camp","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48401","name":"Rusk","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48401","name":"Rusk","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48037","name":"Bowie","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48037","name":"Bowie","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48449","name":"Titus","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48449","name":"Titus","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48387","name":"Red River","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48387","name":"Red River","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48213","name":"Henderson","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48213","name":"Henderson","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48119","name":"Delta","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48119","name":"Delta","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48315","name":"Marion","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48315","name":"Marion","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48203","name":"Harrison","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48203","name":"Harrison","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48379","name":"Rains","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48379","name":"Rains","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48459","name":"Upshur","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48459","name":"Upshur","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48365","name":"Panola","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48365","name":"Panola","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48467","name":"Van Zandt","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48467","name":"Van Zandt","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
-        {"id":"48343","name":"Morris","x":17.843479,"y":19.108696,"f__region":"Upper East","s__poverty_rate":17.843479,"o__region":"Upper East","o__keystudy":""}
+        {"id":"48343","name":"Morris","x":17.84348,"y":19.1087,"f__region":"Upper East","s__poverty_rate":17.84348,"o__region":"Upper East","o__keystudy":""}
 ,
         {"id":"48243","name":"Jeff Davis","x":16.35,"y":24.75,"f__region":"Upper Rio Grande","s__poverty_rate":16.35,"o__region":"Upper Rio Grande","o__keystudy":""}
 ,
@@ -2825,65 +3011,65 @@ window.__SPARKTA2_TABS__ = [
 ,
         {"id":"48377","name":"Presidio","x":16.35,"y":24.75,"f__region":"Upper Rio Grande","s__poverty_rate":16.35,"o__region":"Upper Rio Grande","o__keystudy":""}
 ,
-        {"id":"48307","name":"McCulloch","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48307","name":"McCulloch","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48003","name":"Andrews","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48003","name":"Andrews","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48095","name":"Concho","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48095","name":"Concho","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48435","name":"Sutton","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48435","name":"Sutton","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48033","name":"Borden","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48033","name":"Borden","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48103","name":"Crane","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48103","name":"Crane","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48115","name":"Dawson","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48115","name":"Dawson","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48301","name":"Loving","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48301","name":"Loving","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48475","name":"Ward","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48475","name":"Ward","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48267","name":"Kimble","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48267","name":"Kimble","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48081","name":"Coke","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48081","name":"Coke","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48173","name":"Glasscock","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48173","name":"Glasscock","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48451","name":"Tom Green","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48451","name":"Tom Green","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48495","name":"Winkler","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48495","name":"Winkler","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48165","name":"Gaines","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48165","name":"Gaines","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48383","name":"Reagan","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48383","name":"Reagan","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48235","name":"Irion","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48235","name":"Irion","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48461","name":"Upton","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48461","name":"Upton","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48317","name":"Martin","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48317","name":"Martin","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48227","name":"Howard","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48227","name":"Howard","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48327","name":"Menard","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48327","name":"Menard","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48319","name":"Mason","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48319","name":"Mason","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48329","name":"Midland","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48329","name":"Midland","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48413","name":"Schleicher","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48413","name":"Schleicher","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48371","name":"Pecos","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48371","name":"Pecos","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48389","name":"Reeves","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48389","name":"Reeves","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48431","name":"Sterling","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48431","name":"Sterling","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48443","name":"Terrell","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48443","name":"Terrell","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48135","name":"Ector","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48135","name":"Ector","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ,
-        {"id":"48105","name":"Crockett","x":17.586666,"y":23.243334,"f__region":"West Texas","s__poverty_rate":17.586666,"o__region":"West Texas","o__keystudy":""}
+        {"id":"48105","name":"Crockett","x":17.58667,"y":23.24333,"f__region":"West Texas","s__poverty_rate":17.58667,"o__region":"West Texas","o__keystudy":""}
 ]}}
 
 ];
